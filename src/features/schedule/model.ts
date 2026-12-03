@@ -31,7 +31,9 @@ export const ALL_COLS: { key: ColKey; label: string }[] = [
   { key: "days", label: "Days in status" }, { key: "due", label: "Client due" }, { key: "next", label: "Next step" },
   { key: "note", label: "Latest note" }, { key: "hours", label: "Hours logged" },
 ];
-const DEFAULT_COLS: ColKey[] = ["type", "eng", "qc", "stage", "days", "due", "next", "note"];
+// QC reviewer is off the main rows (who has the ball shows in the status colour); it is on in the views about QC.
+const DEFAULT_COLS: ColKey[] = ["type", "eng", "stage", "days", "due", "next", "note"];
+const WITH_QC: ColKey[] = ["type", "eng", "qc", "stage", "days", "due", "next", "note"];
 
 const base: ViewState = { scope: "active", group: "none", layout: "rows", sort: "priority", cols: DEFAULT_COLS, eng: [], type: [], customer: [], quick: [] };
 const v = (s: Partial<ViewState>): ViewState => ({ ...base, ...s });
@@ -40,8 +42,8 @@ export const SCHEDULE_VIEWS: ViewDef[] = [
   { key: "call", label: "Morning call", state: v({}), hint: "Every active job, top priority first. The Eng Sched." },
   { key: "engineer", label: "By engineer", state: v({ group: "engineer" }), hint: "What's on each engineer's plate, in priority order." },
   { key: "plates", label: "Plates", state: v({ group: "engineer", layout: "columns" }), hint: "One column per engineer. Drag a card to reassign it." },
-  { key: "waiting", label: "Waiting on", state: v({ group: "waiting" }), hint: "Jobs in the queue, with QC, or waiting on the customer. Longest wait first." },
-  { key: "mine", label: "My queue", state: v({ scope: "mine" }), hint: "Jobs where you're the engineer or QC." },
+  { key: "waiting", label: "Waiting on", state: v({ group: "waiting", cols: WITH_QC }), hint: "Queued for the engineer or for QC, in QC review, or waiting on the customer." },
+  { key: "mine", label: "My queue", state: v({ scope: "mine", cols: WITH_QC }), hint: "Jobs where you're the engineer or QC." },
   { key: "due", label: "Due soon", state: v({ quick: ["due14"], sort: "due" }), hint: "Overdue or due in the next 14 days, soonest first." },
   { key: "stuck", label: "Stuck", state: v({ quick: ["stuck"], sort: "days" }), hint: "More than 14 days in the same status, longest first." },
 ];
@@ -78,7 +80,16 @@ export interface Group { key: string; label: string; rows: RankedWO[]; kind: Gro
 /** Hours logged this week per engineer (sample), for the load bar on By engineer. */
 export const WEEK_HOURS: Record<string, number> = { MK: 25.5, DP: 24, SL: 30, AR: 12, TW: 18 };
 
-const QUEUE_STATUSES = ["Request Received", "Info Review", "Ready for Modeling", "Waiting for Processing"];
+export type StatusKind = "Queue" | "Work" | "Review" | "Customer" | "Field" | "Done";
+/** A status's kind, as in the status tables in 03 (Queue = handed off, waiting to be picked up). */
+export function statusKind(status: string): StatusKind {
+  if (status === "Closed" || status === "Cancelled") return "Done";
+  if (status === "Scheduled" || status === "Deployed") return "Field";
+  if (status.startsWith("Waiting on")) return "Customer";
+  if (/^In .*QC$/.test(status)) return "Review";
+  if (status === "Request Received" || status === "Delivered" || status.startsWith("Ready for") || status.startsWith("Waiting for")) return "Queue";
+  return "Work";
+}
 
 export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
   if (group === "none") return [{ key: "all", label: "", rows, kind: "none" }];
@@ -93,10 +104,14 @@ export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
   }
   if (group === "waiting") {
     const longest = (a: RankedWO, b: RankedWO) => b.days - a.days;
+    // By the status kind in 03. Field and Billing are left out on purpose (D170).
+    const live = rows.filter((w) => w.flag !== "hold");
+    const kind = (w: RankedWO) => statusKind(w.status);
     return [
-      { key: "queue", label: "In the queue · not started", rows: rows.filter((w) => w.flag !== "hold" && (!w.eng || QUEUE_STATUSES.includes(w.status))), kind: "waiting" },
-      { key: "qc", label: "With QC", rows: rows.filter((w) => w.holder === "QC").sort(longest), kind: "waiting" },
-      { key: "customer", label: "Waiting on the customer", rows: rows.filter((w) => w.holder === "Customer").sort(longest), kind: "waiting" },
+      { key: "ready", label: "Queue · ready for the engineer", rows: live.filter((w) => kind(w) === "Queue" && w.holder !== "QC"), kind: "waiting" },
+      { key: "qcqueue", label: "Queue · waiting for QC", rows: live.filter((w) => kind(w) === "Queue" && w.holder === "QC").sort(longest), kind: "waiting" },
+      { key: "review", label: "In QC review", rows: live.filter((w) => kind(w) === "Review").sort(longest), kind: "waiting" },
+      { key: "customer", label: "Waiting on the customer", rows: live.filter((w) => kind(w) === "Customer").sort(longest), kind: "waiting" },
     ];
   }
   const keyOf = (w: RankedWO) =>

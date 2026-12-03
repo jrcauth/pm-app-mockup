@@ -132,7 +132,7 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
 
   const groupMeta = (g: Group) => {
     if (g.kind === "engineer") return <EngineerLoad g={g} />;
-    if (g.kind === "waiting" && g.key !== "queue" && g.rows.length) {
+    if (g.kind === "waiting" && g.key !== "ready" && g.rows.length) {
       const longest = Math.max(...g.rows.map((w) => w.days));
       return <span className={cx("text-small", longest > 14 ? "font-bold text-danger" : "text-muted")}>longest {longest} d</span>;
     }

@@ -78,6 +78,9 @@ const STATUS_INFO: Record<string, { holder: Holder; stage: number; next: (t: WoT
   "Waiting for Processing": { holder: "Urban", stage: 1, next: () => "Processing" },
   Processing: { holder: "Urban", stage: 1, next: () => "Processing QC" },
   "Writing Report": { holder: "Urban", stage: 4, next: () => "Report QC" },
+  "Waiting for Processing QC": { holder: "QC", stage: 1, next: () => "In Processing QC" },
+  "Ready for Report": { holder: "Urban", stage: 4, next: () => "Writing Report" },
+  "Waiting for Report QC": { holder: "QC", stage: 4, next: () => "In Report QC" },
   "In Report QC": { holder: "QC", stage: 4, next: () => "Report Edits" },
   "Report Edits": { holder: "Urban", stage: 4, next: () => "Delivered" },
 };
@@ -91,7 +94,7 @@ const EXTRA: Extra[] = [
   ["E260409", "NIA", "Cobalt Data Center", "Bldg 3", "AR", "VR", "Ready for Modeling", 4, "Dec 17", false, "Info complete 11/28"],
   ["E260403", "AMB", "Juniper Basin Energy", "Well 25", "TW", "BJ", "Writing Report", 2, "Dec 8", false, ""],
   ["E260399", "NMP", "Sagebrush Midstream", "Station 2", "SL", "BJ", "Prelim Results Draft", 1, "Dec 11", false, "Two receptor options"],
-  ["E260396", "AMB", "Ridgeline Energy", "Pad 12", "AR", "BJ", "Processing", 6, "Dec 9", false, "Wind data gap Sat"],
+  ["E260396", "AMB", "Ridgeline Energy", "Pad 12", "AR", "BJ", "Waiting for Processing QC", 2, "Dec 9", false, "Wind data gap Sat flagged"],
   ["E260394", "SIG", "Peak Gas Operating", "Site 3", "DP", "VR", "In Model QC", 3, "Dec 7", false, ""],
   ["E260391", "NMP", "Mesa Midstream", "CS-2", "MK", "BJ", "Writing Report", 4, "Nov 30", true, "Customer moved the date up"],
   ["E260389", "AMB", "Cobalt Data Center", "Bldg 1 ambient", "TW", "BJ", "Deployed", 2, "Dec 15", false, "Pickup Fri"],
@@ -99,7 +102,7 @@ const EXTRA: Extra[] = [
   ["E260385", "NIA", "Juniper Basin Energy", "Well 20", "DP", "BJ", "Waiting on Customer: Prelim Approval", 18, "Dec 12", false, "Chased 11/30"],
   ["E260382", "AMB", "Sagebrush Midstream", "Unit 4", "AR", "BJ", "In Report QC", 2, "Dec 6", false, ""],
   ["E260380", "NMP", "Cobalt Data Center", "Bldg 4", "MK", "VR", "Waiting for Model QC", 5, "Dec 13", false, ""],
-  ["E260378", "SIG", "Mesa Midstream", "CS-4", "TW", "VR", "Processing", 9, "Dec 10", false, "Drone imagery in"],
+  ["E260378", "SIG", "Mesa Midstream", "CS-4", "TW", "VR", "Ready for Report", 3, "Dec 10", false, "Processing checked 11/30"],
   ["E260376", "CM", "Peak Gas Operating", "Site 7", "SL", "", "Scheduled", 3, "Dec 8", false, "Monthly visit"],
   ["E260374", "NMP", "Ridgeline Energy", "Pad 5", "DP", "BJ", "Report Edits", 1, "Dec 3", true, "QC notes back today"],
   ["E260372", "AMB", "Mesa Midstream", "CS-6", "MK", "BJ", "Waiting for Processing", 1, "Dec 14", false, "Monitors back Mon"],
@@ -107,7 +110,7 @@ const EXTRA: Extra[] = [
   ["E260419", "AMB", "Cobalt Data Center", "Bldg 5", "", "", "Request Received", 0, "Jan 12", false, ""],
   ["E260420", "NMP", "Peak Gas Operating", "Site 14", "", "", "Request Received", 2, "Dec 23", false, "Customer sent site plan"],
   ["E260367", "CR", "Juniper Basin Energy", "Well 9", "TW", "VR", "Waiting on Customer: Info", 26, "—", false, "No reply since 11/6"],
-  ["E260364", "NMP", "Mesa Midstream", "CS-8", "SL", "BJ", "In Report QC", 4, "Dec 9", false, ""],
+  ["E260364", "NMP", "Mesa Midstream", "CS-8", "SL", "BJ", "Waiting for Report QC", 4, "Dec 9", false, "Handed to QC 11/28"],
   ["E260362", "AMB", "Ridgeline Energy", "Pad 3", "DP", "BJ", "Waiting on Surface Permission", 15, "Jan 15", false, "Landowner hasn't signed"],
 ];
 
