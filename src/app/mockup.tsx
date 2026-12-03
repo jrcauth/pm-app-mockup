@@ -10,7 +10,12 @@ export const useMockup = () => useContext(Ctx);
 export const usePersona = () => useContext(Ctx).persona;
 
 export function MockupProvider({ children }: { children: ReactNode }) {
-  const [key, setKey] = useState<PersonaKey>(() => (localStorage.getItem("persona") as PersonaKey) || "engineer");
+  // ?as=manager in a link opens the mock-up as that role (handy for sharing a page as a given persona).
+  const [key, setKey] = useState<PersonaKey>(() => {
+    const as = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("as") as PersonaKey | null;
+    if (as && as in PERSONAS) { localStorage.setItem("persona", as); return as; }
+    return (localStorage.getItem("persona") as PersonaKey) || "engineer";
+  });
   const setPersona = (k: PersonaKey) => { localStorage.setItem("persona", k); setKey(k); };
   return <Ctx.Provider value={{ persona: PERSONAS[key] ?? PERSONAS.engineer, setPersona }}>{children}</Ctx.Provider>;
 }

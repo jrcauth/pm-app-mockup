@@ -100,7 +100,7 @@ export const APPROVALS: ApprovalPerson[] = [
   ["Ana Ruiz", "Sent back", 22, 16, 0, 6, 0],
   ["Tom Webb", "Draft", 14, 10, 0, 4, 0],
   ["Rita Chen", "Nothing logged", 0, 0, 0, 0, 0],
-  ["Lee Park", "Approved", 24, 18, 1, 5, 0],
+  ["Lee Park", "Approved", 24, 18, 1, 6, 0],
 ].map(([name, state, total, wo, oos, general, toCheck]) => ({ name, state, total, wo, oos, general, toCheck }) as ApprovalPerson);
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -236,7 +236,7 @@ export const ON_FIRE = [
 
 /** Share of active jobs by holder, for "Where jobs wait". */
 export const WHERE_JOBS_WAIT: { holder: Holder; pct: number }[] = [
-  { holder: "Urban", pct: 38 }, { holder: "QC", pct: 17 }, { holder: "Customer", pct: 24 }, { holder: "Field", pct: 13 }, { holder: "Billing", pct: 8 },
+  { holder: "Urban", pct: 38 }, { holder: "QC", pct: 14 }, { holder: "Customer", pct: 33 }, { holder: "Field", pct: 10 }, { holder: "Billing", pct: 5 },
 ];
 
 // ---------- Admin ----------

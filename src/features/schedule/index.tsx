@@ -1,14 +1,14 @@
 import type { ScreenOption } from "@/app/mockup";
-import { Page } from "@/app/Shell";
-import { PageHeader } from "@/ui";
+import { ScheduleList } from "./ScheduleList";
 
-function Placeholder() {
-  return (
-    <Page>
-      <PageHeader title="Schedule" meta="being built" />
-    </Page>
-  );
+// Schedule and Work orders are the same table with different default views (README §2, N56/N57).
+function Schedule() {
+  return <ScheduleList />;
 }
 
-export const scheduleOptions: ScreenOption[] = [{ id: "A", label: "As handed off", Component: Placeholder }];
-export const registerOptions: ScreenOption[] = [{ id: "A", label: "As handed off", Component: Placeholder }];
+function Register() {
+  return <ScheduleList register />;
+}
+
+export const scheduleOptions: ScreenOption[] = [{ id: "A", label: "As handed off", Component: Schedule }];
+export const registerOptions: ScreenOption[] = [{ id: "A", label: "As handed off", Component: Register }];

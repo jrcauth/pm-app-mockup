@@ -1,13 +1,24 @@
 import type { ScreenOption } from "@/app/mockup";
+import { usePersona } from "@/app/mockup";
 import { Page } from "@/app/Shell";
-import { PageHeader } from "@/ui";
+import { EngineerHome } from "./EngineerHome";
+import { TimeOnlyHome } from "./TimeOnlyHome";
+import { ManagerHome } from "./ManagerHome";
+import { LeadershipHome } from "./LeadershipHome";
+import { BillingHome } from "./BillingHome";
 
-function Placeholder() {
+// One home per role, first page after sign-in (D102, README "1. Home").
+function Home() {
+  const { key } = usePersona();
   return (
     <Page>
-      <PageHeader title="Home" meta="being built" />
+      {key === "engineer" ? <EngineerHome />
+        : key === "timeonly" ? <TimeOnlyHome />
+        : key === "manager" || key === "admin" ? <ManagerHome />
+        : key === "leadership" ? <LeadershipHome />
+        : <BillingHome />}
     </Page>
   );
 }
 
-export const homeOptions: ScreenOption[] = [{ id: "A", label: "As handed off", Component: Placeholder }];
+export const homeOptions: ScreenOption[] = [{ id: "A", label: "As handed off", Component: Home }];
