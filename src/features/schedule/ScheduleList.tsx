@@ -1,135 +1,153 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { WO_TYPES, type WorkOrder } from "@/mock/data";
-import { useActions } from "@/app/actions";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { WO_TYPES } from "@/mock/data";
 import { usePersona } from "@/app/mockup";
-import {
-  Avatar, Button, Checkbox, Flag, FilterChip, NextStepButton, PageHeader, Popover, StageTrack, StatusPill, TypeTag, cx, useToast,
-  type FlagKind,
-} from "@/ui";
-import { ENGINEERS, STARTED_STATUS, nextAfterStart, personName } from "@/features/work-order/data";
-import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
-import { patchWO, rank, setOrder, useWOState, useWorkOrders, type RankedWO } from "@/features/work-order/store";
+import { Avatar, Button, Dialog, Field, FilterChip, PageHeader, Popover, Segmented, Switch, TextInput, cx, useToast } from "@/ui";
+import { ENGINEERS } from "@/features/work-order/data";
+import { MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
+import { rank, setOrder, useWOState, useWorkOrders, type RankedWO } from "@/features/work-order/store";
 import { WOPeek } from "@/features/work-order/WOPeek";
 import { woPath } from "@/features/work-order/WorkOrderPage";
-
-// One table with saved views (README §2, N56/N57). The view lives in the URL (?view=) so Home can deep-link.
-type ViewKey = "call" | "mine" | "unassigned" | "qc" | "customer" | "billing" | "all";
-const VIEWS: { key: ViewKey; label: string; counted?: boolean }[] = [
-  { key: "call", label: "Morning call" },
-  { key: "mine", label: "My queue" },
-  { key: "unassigned", label: "Unassigned", counted: true },
-  { key: "qc", label: "With QC", counted: true },
-  { key: "customer", label: "With customer", counted: true },
-  { key: "billing", label: "Billing queue", counted: true },
-  { key: "all", label: "All WOs" },
-];
-
-type QuickKey = "overdue" | "stuck" | "missing";
-const QUICK: { key: QuickKey; label: string; test: (w: WorkOrder) => boolean }[] = [
-  { key: "overdue", label: "Overdue", test: (w) => w.dueLate },
-  { key: "stuck", label: "Over 14 days in status", test: (w) => w.days > 14 },
-  { key: "missing", label: "Missing info", test: (w) => w.flag === "missing" },
-];
-
-// Grid columns copied from the handoff mock-up. The Latest note column drops while the peek panel is open.
-const COLS_PEEK = "16px 24px 92px 44px minmax(0,1.7fr) 28px 28px 86px minmax(0,1.4fr) 40px 58px 150px";
-const COLS = `${COLS_PEEK} minmax(0,1.2fr)`;
+import {
+  ALL_COLS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, dueKey, groupRows, loadCustom, saveCustom,
+  type ColKey, type Group, type GroupKey, type QuickKey, type SortKey, type ViewDef, type ViewState,
+} from "./model";
+import { EngineerLoad, ScheduleTable, type Look } from "./ScheduleTable";
+import { PlatesBoard } from "./PlatesBoard";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const GROUPS: { key: GroupKey; label: string }[] = [
+  { key: "none", label: "No grouping" }, { key: "engineer", label: "Engineer" }, { key: "waiting", label: "Waiting on" },
+  { key: "customer", label: "Customer" }, { key: "type", label: "WO type" }, { key: "stage", label: "Stage" },
+];
+const SORTS: { key: SortKey; label: string }[] = [
+  { key: "priority", label: "Priority" }, { key: "due", label: "Client due, soonest" }, { key: "days", label: "Days in status, longest" },
+];
+const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-export function ScheduleList({ register }: { register?: boolean }) {
+export function ScheduleList({ register, look = "clean" }: { register?: boolean; look?: Look }) {
   const [params, setParams] = useSearchParams();
   const persona = usePersona();
   const nav = useNavigate();
   const toast = useToast();
-  const { moveNext } = useActions();
   const all = useWorkOrders();
   const { order } = useWOState();
 
-  const [sel, setSel] = useState<string | null>(null);
+  // ---------- Views ----------
+  const builtIn = register ? REGISTER_VIEWS : SCHEDULE_VIEWS;
+  const [custom, setCustom] = useState<ViewDef[]>(() => loadCustom(!!register));
+  const views = [...builtIn, ...custom];
+  const rawKey = params.get("view") ?? "";
+  const viewKey = views.some((v) => v.key === rawKey) ? rawKey : VIEW_ALIASES[rawKey] && !register ? VIEW_ALIASES[rawKey] : builtIn[0].key;
+  const view = views.find((v) => v.key === viewKey)!;
+  const [state, setState] = useState<ViewState>(view.state);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [walk, setWalk] = useState<number | null>(null);
+  useEffect(() => { setState(view.state); setCollapsed(new Set()); setWalk(null); }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (patch: Partial<ViewState>) => setState((s) => ({ ...s, ...patch }));
+  const goView = (k: string) => { params.set("view", k); params.delete("q"); setParams(params); };
+  const dirty = JSON.stringify(state) !== JSON.stringify(view.state);
+
+  // ---------- Page state ----------
   const [q, setQ] = useState(() => params.get("q") ?? ""); // ?q= comes from the search palette
   const qParam = params.get("q");
   useEffect(() => { if (qParam !== null) setQ(qParam); }, [qParam]);
-  const [engF, setEngF] = useState<string[]>([]);
-  const [typeF, setTypeF] = useState<string[]>([]);
-  const [quick, setQuick] = useState<QuickKey[]>([]);
+  const [sel, setSel] = useState<string | null>(null);
   const [comfortable, setComfortable] = useState(false);
-  const [dragOver, setDragOver] = useState<string | null>(null);
-  const dragId = useRef<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
-  const raw = params.get("view") as ViewKey | null;
-  const view: ViewKey = VIEWS.some((v) => v.key === raw) ? raw! : register ? "all" : "call";
-  const setView = (k: ViewKey) => { params.set("view", k); setParams(params); };
-
-  // Lists per view. Active views are in priority order; Delivered jobs only appear in Billing queue and All WOs.
+  // ---------- Rows ----------
   const ranked = rank(all, order);
   const delivered: RankedWO[] = all.filter((w) => w.status === "Delivered").map((w) => ({ ...w, priority: "" }));
-  const lists: Record<ViewKey, RankedWO[]> = {
-    call: ranked,
-    mine: ranked.filter((w) => w.eng === persona.initials || w.qc === persona.initials),
-    unassigned: ranked.filter((w) => !w.eng),
-    qc: ranked.filter((w) => w.holder === "QC"),
-    customer: ranked.filter((w) => w.holder === "Customer"),
-    billing: [...delivered].sort((a, b) => b.days - a.days),
-    all: [...ranked, ...delivered],
-  };
-  const byPriority = view !== "billing";
-
+  const scoped: RankedWO[] =
+    state.scope === "mine" ? ranked.filter((w) => w.eng === persona.initials || w.qc === persona.initials)
+    : state.scope === "delivered" ? delivered
+    : state.scope === "all" ? [...ranked, ...delivered]
+    : ranked;
   const text = q.trim().toLowerCase();
-  const rows = lists[view].filter(
+  const filtered = scoped.filter(
     (w) =>
       (!text || [w.wo, w.customer, w.site].some((s) => s.toLowerCase().includes(text))) &&
-      (!engF.length || engF.includes(w.eng)) &&
-      (!typeF.length || typeF.includes(w.type)) &&
-      quick.every((k) => QUICK.find((x) => x.key === k)!.test(w)),
+      (!state.eng.length || state.eng.includes(w.eng)) &&
+      (!state.type.length || state.type.includes(w.type)) &&
+      (!state.customer.length || state.customer.includes(w.customer)) &&
+      state.quick.every((k) => QUICK.find((x) => x.key === k)!.test(w)),
   );
-  const anyFilter = !!text || engF.length > 0 || typeF.length > 0 || quick.length > 0;
+  const rows =
+    state.sort === "due" ? [...filtered].sort((a, b) => Number(b.dueLate) - Number(a.dueLate) || dueKey(a.due) - dueKey(b.due))
+    : state.sort === "days" ? [...filtered].sort((a, b) => b.days - a.days)
+    : filtered;
+  const groups = useMemo(() => groupRows(rows, state.group), [rows, state.group]);
+  const grouped = state.group !== "none";
+  const walkAt = walk === null ? null : Math.min(walk, groups.length - 1);
+  const shownGroups = walkAt !== null && grouped ? [groups[walkAt]] : groups;
+  const jobCount = state.group === "waiting" ? groups.reduce((n, g) => n + g.rows.length, 0) : rows.length;
 
   const peek = sel ? [...ranked, ...delivered].find((w) => w.wo === sel) : undefined;
   const open = (id: string) => nav(woPath(id));
+  const anyFilter = !!text || state.eng.length + state.type.length + state.customer.length + state.quick.length > 0;
+  const customers = [...new Set(scoped.map((w) => w.customer))].sort();
+  const engOptions = [...ENGINEERS.map((p) => ({ key: p.initials, label: p.name })), { key: "", label: "Unassigned" }];
+  const canDrag = state.sort === "priority" && state.scope !== "delivered";
+  const board = state.group === "engineer" && state.layout === "columns";
 
+  // Keyboard: Esc closes the peek or ends the walk-through; ← → step through groups while walking.
   useEffect(() => {
-    if (!sel) return;
-    const k = (e: KeyboardEvent) => { if (e.key === "Escape") setSel(null); };
+    const k = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (e.key === "Escape") { if (sel) setSel(null); else setWalk(null); }
+      if (walk !== null && e.key === "ArrowRight") setWalk((n) => Math.min((n ?? 0) + 1, groups.length - 1));
+      if (walk !== null && e.key === "ArrowLeft") setWalk((n) => Math.max((n ?? 0) - 1, 0));
+    };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [sel]);
+  }, [sel, walk, groups.length]);
 
   // Drag ⋮⋮ to reorder; the app renumbers 1–N (D51).
-  const drop = (target: string) => {
-    const id = dragId.current;
-    dragId.current = null;
-    setDragOver(null);
-    if (!id || id === target) return;
+  const reorder = (id: string, target: string) => {
     const live = ranked.filter((w) => w.flag !== "hold").map((w) => w.wo);
     const from = live.indexOf(id);
     const to = live.indexOf(target);
     if (from < 0 || to < 0) return;
     live.splice(from, 1);
     live.splice(to, 0, id);
-    const undo = setOrder(live);
-    toast.show(`Moved ${id} to priority ${to + 1}`, undo);
+    toast.show(`Moved ${id} to priority ${to + 1}`, setOrder(live));
   };
 
-  const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
-  const engLabel = engF.map((e) => (e ? e : "Unassigned")).join(", ");
-  const cols = peek ? COLS_PEEK : COLS;
-  const rowH = comfortable ? 40 : 34;
-  const engOptions = [...ENGINEERS.map((p) => ({ key: p.initials, label: p.name })), { key: "", label: "Unassigned" }];
+  const persist = (list: ViewDef[]) => { setCustom(list); saveCustom(!!register, list); };
+  const saveView = (label: string, shared: boolean) => {
+    const key = `v${Date.now().toString(36)}`;
+    persist([...custom, { key, label, state, custom: true, shared, hint: shared ? "Saved view · shared with the team" : "Saved view · only you see it" }]);
+    setSaving(false);
+    goView(key);
+    toast.show(`Saved “${label}”`);
+  };
+  const deleteView = (v: ViewDef) => {
+    const before = custom;
+    persist(custom.filter((x) => x.key !== v.key));
+    goView(builtIn[0].key);
+    toast.show(`Deleted “${v.label}”`, () => persist(before));
+  };
+
+  const groupMeta = (g: Group) => {
+    if (g.kind === "engineer") return <EngineerLoad g={g} />;
+    if (g.kind === "waiting" && g.key !== "queue" && g.rows.length) {
+      const longest = Math.max(...g.rows.map((w) => w.days));
+      return <span className={cx("text-small", longest > 14 ? "font-bold text-danger" : "text-muted")}>longest {longest} d</span>;
+    }
+    return null;
+  };
 
   return (
     <div className="flex min-w-0 flex-1">
       <main className="flex min-w-0 flex-1 flex-col">
         <PageHeader
           title={register ? "Work orders" : "Schedule"}
-          meta={`${plural(rows.length, "job")} · ${byPriority ? "sorted by priority" : "longest since delivery first"}`}
+          meta={`${plural(jobCount, "job")} · ${view.hint}`}
           actions={
             <>
-              <Popover
-                align="right"
-                trigger={(t) => <Button size="sm" onClick={t}>{comfortable ? "Comfortable" : "Compact"} ▾</Button>}
-              >
+              <Popover align="right" trigger={(t) => <Button size="sm" onClick={t}>{comfortable ? "Comfortable" : "Compact"} ▾</Button>}>
                 {(close) => (
                   <>
                     <MenuOption checked={!comfortable} onClick={() => { setComfortable(false); close(); }}>Compact</MenuOption>
@@ -137,35 +155,48 @@ export function ScheduleList({ register }: { register?: boolean }) {
                   </>
                 )}
               </Popover>
-              <Button size="sm" onClick={() => toast.show("Choosing columns is not in the mock-up yet")}>Columns</Button>
+              <Popover align="right" trigger={(t) => <Button size="sm" onClick={t}>Columns ▾</Button>}>
+                {() => (
+                  <>
+                    <MenuGroup>Show columns</MenuGroup>
+                    {ALL_COLS.map((c) => (
+                      <MenuOption key={c.key} checked={state.cols.includes(c.key)} onClick={() => set({ cols: toggle<ColKey>(state.cols, c.key) })}>{c.label}</MenuOption>
+                    ))}
+                  </>
+                )}
+              </Popover>
               <Button size="sm" onClick={() => toast.show("Mock-up: export is not built yet")}>Export</Button>
             </>
           }
         >
-          <div role="tablist" className="no-scrollbar flex gap-0.5 overflow-x-auto border-b border-line">
-            {VIEWS.map((v) => {
-              const on = v.key === view;
+          {/* Views: built-in first, then saved ones */}
+          <div role="tablist" className="no-scrollbar flex items-center gap-0.5 overflow-x-auto border-b border-line">
+            {views.map((v) => {
+              const on = v.key === viewKey;
               return (
-                <button
-                  key={v.key}
-                  role="tab"
-                  aria-selected={on}
-                  onClick={() => setView(v.key)}
-                  className={cx(
-                    "-mb-px flex-none whitespace-nowrap border-b-2 px-3 py-2 text-body transition-colors",
-                    on ? "border-brand font-bold text-brand" : "border-transparent font-medium text-slate hover:text-brand",
+                <span key={v.key} className={cx("-mb-px flex flex-none items-center border-b-2", on ? "border-brand" : "border-transparent")}>
+                  <button
+                    role="tab"
+                    aria-selected={on}
+                    title={v.hint}
+                    onClick={() => goView(v.key)}
+                    className={cx("whitespace-nowrap px-3 py-2 text-body transition-colors", on ? "font-bold text-brand" : "font-medium text-slate hover:text-brand")}
+                  >
+                    {v.label}
+                    {v.custom && <span className="ml-1.5 text-label font-semibold normal-case tracking-normal text-muted">{v.shared ? "shared" : "mine"}</span>}
+                  </button>
+                  {v.custom && on && (
+                    <button aria-label={`Delete ${v.label}`} onClick={() => deleteView(v)} className="-ml-2 mr-1 rounded-full p-0.5 text-muted hover:bg-mist hover:text-danger">
+                      <X size={13} strokeWidth={2} />
+                    </button>
                   )}
-                >
-                  {v.label}
-                  {v.counted && <span className="ml-1 font-semibold text-muted">{lists[v.key].length}</span>}
-                </button>
+                </span>
               );
             })}
-            <button onClick={() => toast.show("View saved as “My view”")} className="flex-none whitespace-nowrap px-3 py-2 text-body text-muted hover:text-brand">
-              + Save view
-            </button>
+            <button onClick={() => setSaving(true)} className="flex-none whitespace-nowrap px-3 py-2 text-body text-muted hover:text-brand">+ Save view</button>
           </div>
 
+          {/* Filters left; how to lay it out right */}
           <div className="flex flex-wrap items-center gap-2">
             <input
               value={q}
@@ -173,209 +204,177 @@ export function ScheduleList({ register }: { register?: boolean }) {
               placeholder="Filter rows…"
               aria-label="Filter rows by WO#, customer or site"
               className={cx(
-                "h-7 w-[220px] rounded-input border bg-surface px-2.5 text-small text-ink placeholder:text-muted",
+                "h-7 w-[200px] rounded-input border bg-surface px-2.5 text-small text-ink placeholder:text-muted",
                 "focus:border-[1.5px] focus:border-brand focus:shadow-[0_0_0_3px_var(--success-bg)] focus:outline-none",
                 text ? "border-brand" : "border-line",
               )}
             />
-            <Popover trigger={(t) => <FilterChip active={engF.length > 0} onClick={t}>{engF.length ? `Engineer: ${engLabel}` : "Engineer"} ▾</FilterChip>}>
-              {() => (
-                <>
-                  {engOptions.map((o) => (
-                    <MenuOption key={o.key || "none"} checked={engF.includes(o.key)} onClick={() => setEngF(toggle(engF, o.key))}>{o.label}</MenuOption>
-                  ))}
-                  {engF.length > 0 && <><MenuDivider /><MenuOption onClick={() => setEngF([])}>Clear</MenuOption></>}
-                </>
-              )}
-            </Popover>
-            <Popover trigger={(t) => <FilterChip active={typeF.length > 0} onClick={t}>{typeF.length ? `Type: ${typeF.join(", ")}` : "Type"} ▾</FilterChip>}>
-              {() => (
-                <>
-                  {WO_TYPES.map((ty) => (
-                    <MenuOption key={ty} checked={typeF.includes(ty)} onClick={() => setTypeF(toggle(typeF, ty))}>{ty}</MenuOption>
-                  ))}
-                  {typeF.length > 0 && <><MenuDivider /><MenuOption onClick={() => setTypeF([])}>Clear</MenuOption></>}
-                </>
-              )}
-            </Popover>
-            {quick.map((k) => (
-              <FilterChip key={k} active onClick={() => setQuick(quick.filter((x) => x !== k))}>
-                {QUICK.find((x) => x.key === k)!.label} ✕
-              </FilterChip>
+            <MultiFilter label="Engineer" options={engOptions} value={state.eng} onChange={(eng) => set({ eng })} />
+            <MultiFilter label="Type" options={WO_TYPES.map((t) => ({ key: t, label: t }))} value={state.type} onChange={(type) => set({ type })} />
+            <MultiFilter label="Customer" options={customers.map((c) => ({ key: c, label: c }))} value={state.customer} onChange={(customer) => set({ customer })} />
+            {state.quick.map((k) => (
+              <FilterChip key={k} active onClick={() => set({ quick: state.quick.filter((x) => x !== k) })}>{QUICK.find((x) => x.key === k)!.label} ✕</FilterChip>
             ))}
             <Popover trigger={(t) => <FilterChip dashed onClick={t}>+ Filter</FilterChip>}>
               {(close) => (
                 <>
                   {QUICK.map((f) => (
-                    <MenuOption key={f.key} checked={quick.includes(f.key)} onClick={() => { setQuick(toggle(quick, f.key) as QuickKey[]); close(); }}>{f.label}</MenuOption>
+                    <MenuOption key={f.key} checked={state.quick.includes(f.key)} onClick={() => { set({ quick: toggle<QuickKey>(state.quick, f.key) }); close(); }}>{f.label}</MenuOption>
                   ))}
                 </>
               )}
             </Popover>
             {anyFilter && (
-              <button onClick={() => { setQ(""); setEngF([]); setTypeF([]); setQuick([]); }} className="text-small font-semibold text-brand hover:text-brand-dark">
-                Clear all
-              </button>
+              <button onClick={() => { setQ(""); set({ eng: [], type: [], customer: [], quick: [] }); }} className="text-small font-semibold text-brand hover:text-brand-dark">Clear filters</button>
+            )}
+
+            <span className="flex-1" />
+
+            {dirty && (
+              <span className="flex items-center gap-2 text-small">
+                <span className="text-muted">View changed</span>
+                <button onClick={() => setSaving(true)} className="font-semibold text-brand hover:text-brand-dark">Save as view</button>
+                <button onClick={() => setState(view.state)} className="font-semibold text-muted hover:text-ink">Reset</button>
+              </span>
+            )}
+            <Popover align="right" trigger={(t) => <FilterChip active={grouped} onClick={t}>Group: {GROUPS.find((g) => g.key === state.group)!.label} ▾</FilterChip>}>
+              {(close) => (
+                <>
+                  {GROUPS.map((g) => (
+                    <MenuOption key={g.key} checked={state.group === g.key} onClick={() => { set({ group: g.key }); setWalk(null); setCollapsed(new Set()); close(); }}>{g.label}</MenuOption>
+                  ))}
+                </>
+              )}
+            </Popover>
+            <Popover align="right" trigger={(t) => <FilterChip onClick={t}>Sort: {SORTS.find((s) => s.key === state.sort)!.label} ▾</FilterChip>}>
+              {(close) => (
+                <>
+                  {SORTS.map((s) => (
+                    <MenuOption key={s.key} checked={state.sort === s.key} onClick={() => { set({ sort: s.key }); close(); }}>{s.label}</MenuOption>
+                  ))}
+                </>
+              )}
+            </Popover>
+            {state.group === "engineer" && (
+              <Segmented
+                size="sm"
+                options={[{ key: "rows", label: "Rows" }, { key: "columns", label: "Columns" }] as { key: "rows" | "columns"; label: string }[]}
+                value={state.layout}
+                onChange={(layout) => { set({ layout }); setWalk(null); }}
+              />
+            )}
+            {grouped && !board && walk === null && (
+              <Button size="sm" variant="secondary" onClick={() => { setWalk(0); setCollapsed(new Set()); }}>Walk through ▸</Button>
             )}
           </div>
         </PageHeader>
 
         <div className="flex min-h-0 flex-1 flex-col px-6 pb-6 pt-3">
-          <div className="min-h-0 overflow-auto rounded-card border border-line bg-surface">
-            <div style={{ minWidth: peek ? 860 : 1080 }}>
-              <div
-                style={{ gridTemplateColumns: cols }}
-                className="sticky top-0 z-[1] grid h-8 items-center gap-x-2.5 border-b border-line bg-sunken px-3 text-label uppercase tracking-[.06em] text-muted"
-              >
-                <span /><span>#</span><span>WO</span><span>Type</span><span>Customer — site</span><span>Eng</span><span>QC</span><span>Stage</span><span>Status</span>
-                <span className="text-right">Days</span><span className="text-right">Due</span><span>Next step</span>
-                {!peek && <span>Latest note</span>}
-              </div>
-
-              {rows.map((w) => {
-                const held = w.flag === "hold";
-                const selected = w.wo === sel;
-                const draggable = byPriority && !held && w.priority !== "";
-                const flags: { kind: FlagKind; text: string }[] = [
-                  ...(w.link ? [{ kind: "linked" as const, text: w.link }] : []),
-                  ...(w.flag === "missing" ? [{ kind: "missing" as const, text: "MISSING 1" }] : []),
-                  ...(held ? [{ kind: "hold" as const, text: "ON HOLD" }] : []),
-                  ...(w.flag === "rev" ? [{ kind: "rev" as const, text: "REV 2" }] : []),
-                ];
-                return (
-                  <div
-                    key={w.wo}
-                    data-row
-                    onClick={() => setSel(w.wo)}
-                    onDoubleClick={() => open(w.wo)}
-                    onDragOver={(e) => { if (dragId.current && draggable) { e.preventDefault(); setDragOver(w.wo); } }}
-                    onDragLeave={() => setDragOver((d) => (d === w.wo ? null : d))}
-                    onDrop={(e) => { e.preventDefault(); drop(w.wo); }}
-                    style={{ gridTemplateColumns: cols, height: rowH }}
-                    className={cx(
-                      "grid cursor-pointer items-center gap-x-2.5 border-b border-line-row px-3 hover:bg-mist",
-                      held ? "text-muted" : "text-ink",
-                      selected ? "bg-selected shadow-[inset_2px_0_0_var(--usg-green)]" : held ? "bg-hold" : "bg-surface",
-                      dragOver === w.wo && "shadow-[inset_0_2px_0_var(--usg-green)]",
-                    )}
-                  >
-                    {draggable ? (
-                      <span
-                        draggable
-                        title="Drag to reorder"
-                        onClick={(e) => e.stopPropagation()}
-                        onDragStart={(e: DragEvent<HTMLSpanElement>) => {
-                          dragId.current = w.wo;
-                          e.dataTransfer.effectAllowed = "move";
-                          e.dataTransfer.setData("text/plain", w.wo);
-                          const row = (e.currentTarget as HTMLElement).closest("[data-row]");
-                          if (row) e.dataTransfer.setDragImage(row, 8, rowH / 2);
-                        }}
-                        onDragEnd={() => { dragId.current = null; setDragOver(null); }}
-                        className="cursor-grab select-none text-label font-normal tracking-normal text-line-strong"
-                      >
-                        ⋮⋮
-                      </span>
-                    ) : <span />}
-                    <span>{w.priority}</span>
-                    <b className="whitespace-nowrap">{w.wo}</b>
-                    <TypeTag type={w.type} />
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate">{w.customer} — {w.site}</span>
-                      {flags.slice(0, 2).map((f) => <Flag key={f.kind} kind={f.kind}>{f.text}</Flag>)}
-                    </span>
-                    {w.eng ? <Avatar initials={w.eng} title={personName(w.eng)} /> : <AssignMenu w={w} />}
-                    <QcAvatar initials={w.qc} />
-                    <StageTrack stages={w.stages} />
-                    <span className="min-w-0 justify-self-start"><StatusPill status={w.status} holder={w.holder} /></span>
-                    <span className={cx("text-right", w.days > 14 && "font-bold text-danger")}>{w.days}</span>
-                    <span className={cx("whitespace-nowrap text-right", w.dueLate && "font-bold text-danger")}>{w.due}</span>
-                    <span className="min-w-0">{w.next && !held && <NextStepButton label={w.next} onClick={() => moveNext(w)} />}</span>
-                    {!peek && <span className="truncate text-small text-muted">{w.note}</span>}
-                  </div>
-                );
-              })}
-
-              {rows.length === 0 && (
-                <div className="px-3 py-10 text-center text-muted">
-                  {anyFilter ? "No jobs match these filters." : view === "mine" ? "Nothing in your queue." : "No jobs in this view."}
-                </div>
-              )}
-            </div>
-          </div>
+          {walkAt !== null && grouped && (
+            <WalkBar
+              group={groups[walkAt]}
+              index={walkAt}
+              total={groups.length}
+              onPrev={() => setWalk(Math.max(0, walkAt - 1))}
+              onNext={() => setWalk(Math.min(groups.length - 1, walkAt + 1))}
+              onDone={() => setWalk(null)}
+            />
+          )}
+          {board ? (
+            <PlatesBoard groups={groups} sel={sel} onSelect={setSel} onOpen={open} />
+          ) : (
+            <ScheduleTable
+              groups={shownGroups}
+              look={look}
+              comfortable={comfortable}
+              cols={state.cols}
+              peekOpen={!!peek}
+              sel={sel}
+              onSelect={setSel}
+              onOpen={open}
+              canDrag={canDrag}
+              onReorder={reorder}
+              collapsed={walk !== null ? new Set() : collapsed}
+              onToggle={(k) => setCollapsed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
+              groupMeta={groupMeta}
+            />
+          )}
+          {rows.length === 0 && !board && (
+            <div className="px-3 py-6 text-center text-muted">{anyFilter ? "No jobs match these filters." : state.scope === "mine" ? "Nothing in your queue." : "No jobs in this view."}</div>
+          )}
           <div className="mt-2 flex-none text-small text-muted">
-            {byPriority
-              ? "Drag ⋮⋮ to reorder; the app renumbers 1–N. On-hold jobs drop out of the numbering. Click a row to peek, double-click to open."
-              : "Click a row to peek, double-click to open."}
+            {board
+              ? "Drag a card to another engineer to reassign it. Click to peek, double-click to open."
+              : canDrag
+                ? "Drag ⋮⋮ to reorder; the app renumbers 1–N. Click a row to peek, double-click to open. Click a group header to fold it."
+                : "Click a row to peek, double-click to open."}
           </div>
         </div>
       </main>
 
       {peek && <WOPeek w={peek} onClose={() => setSel(null)} onOpen={() => open(peek.wo)} />}
+
+      <SaveViewDialog open={saving} onClose={() => setSaving(false)} onSave={saveView} suggested={dirty ? `${view.label} (mine)` : ""} />
     </div>
   );
 }
 
-function QcAvatar({ initials }: { initials: string }) {
-  if (!initials) return <span />;
+function MultiFilter({ label, options, value, onChange }: { label: string; options: { key: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
+  const names = value.map((k) => options.find((o) => o.key === k)?.label ?? k);
   return (
-    <span
-      title={`QC · ${personName(initials)}`}
-      style={{ background: "var(--holder-none-fg)" }}
-      className="inline-block h-6 w-6 flex-none rounded-full text-center text-[10px] font-bold leading-6 text-white"
-    >
-      {initials}
-    </span>
+    <Popover trigger={(t) => <FilterChip active={value.length > 0} onClick={t}>{value.length ? `${label}: ${names.length > 2 ? `${names.length} picked` : names.join(", ")}` : label} ▾</FilterChip>}>
+      {() => (
+        <>
+          {options.map((o) => (
+            <MenuOption key={o.key || "none"} checked={value.includes(o.key)} onClick={() => onChange(toggle(value, o.key))}>{o.label}</MenuOption>
+          ))}
+          {value.length > 0 && <><MenuDivider /><MenuOption onClick={() => onChange([])}>Clear</MenuOption></>}
+        </>
+      )}
+    </Popover>
   );
 }
 
-// Unassigned engineer: dashed "+" opens the assign menu. On a Request Received job it offers to start, pre-ticked (D165, N53).
-function AssignMenu({ w }: { w: WorkOrder }) {
-  const toast = useToast();
-  const all = useWorkOrders();
-  const [start, setStart] = useState(true);
-  const rr = w.status === "Request Received";
+// Morning call walk-through: one group at a time, ← → to step.
+function WalkBar({ group, index, total, onPrev, onNext, onDone }: { group: Group; index: number; total: number; onPrev: () => void; onNext: () => void; onDone: () => void }) {
   return (
-    <FloatingMenu
-      width={250}
-      trigger={(toggle) => (
-        <button type="button" aria-label={`Assign an engineer to ${w.wo}`} onClick={toggle} className="flex rounded-full">
-          <Avatar />
-        </button>
-      )}
-    >
-      {(close) => (
+    <div className="mb-2 flex items-center gap-3 rounded-card border border-brand bg-brand-tint px-3 py-2">
+      <span className="label-caps text-brand">Walk-through</span>
+      <Button size="sm" onClick={onPrev} disabled={index === 0} icon={<ChevronLeft size={14} />}>Prev</Button>
+      <span className="flex items-center gap-2">
+        {group.initials && <Avatar initials={group.initials} size={22} />}
+        <b className="text-ink">{group.label || "Unassigned"}</b>
+        <span className="text-small text-muted">{index + 1} of {total}</span>
+      </span>
+      <Button size="sm" variant="primary" onClick={onNext} disabled={index === total - 1}>Next <ChevronRight size={14} /></Button>
+      <span className="text-small text-muted">← → keys work too</span>
+      <span className="flex-1" />
+      <Button size="sm" variant="ghost" onClick={onDone}>Done</Button>
+    </div>
+  );
+}
+
+function SaveViewDialog({ open, onClose, onSave, suggested }: { open: boolean; onClose: () => void; onSave: (label: string, shared: boolean) => void; suggested: string }) {
+  const [label, setLabel] = useState("");
+  const [shared, setShared] = useState(false);
+  useEffect(() => { if (open) { setLabel(suggested); setShared(false); } }, [open, suggested]);
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Save this view"
+      subtitle={<span className="text-small text-muted">Keeps the filters, grouping, sort, layout and columns you have now.</span>}
+      footer={
         <>
-          <MenuGroup>Assign engineer</MenuGroup>
-          {ENGINEERS.map((p) => {
-            const jobs = all.filter((x) => x.eng === p.initials && x.status !== "Delivered").length;
-            return (
-              <MenuOption
-                key={p.initials}
-                right={plural(jobs, "job")}
-                onClick={() => {
-                  close();
-                  const started = rr && start;
-                  const patch: Partial<WorkOrder> = { eng: p.initials };
-                  if (started) Object.assign(patch, { status: STARTED_STATUS, holder: "Urban", days: 0, next: nextAfterStart(w) });
-                  const undo = patchWO(w.wo, patch);
-                  toast.show(`Assigned ${p.name} to ${w.wo}${started ? " · started" : ""}`, undo);
-                }}
-              >
-                {p.name}
-              </MenuOption>
-            );
-          })}
-          {rr && (
-            <>
-              <MenuDivider />
-              <div className="px-3 py-1.5 text-small">
-                <Checkbox checked={start} onChange={setStart} label={<span className="text-ink">Start it now · moves to {STARTED_STATUS}</span>} />
-              </div>
-            </>
-          )}
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!label.trim()} onClick={() => onSave(label.trim(), shared)}>Save view</Button>
         </>
-      )}
-    </FloatingMenu>
+      }
+    >
+      <Field label="Name" required>
+        <TextInput autoFocus value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && label.trim()) onSave(label.trim(), shared); }} placeholder="e.g. Sam's NMP jobs" />
+      </Field>
+      <Switch on={shared} onChange={setShared} label={<span className="text-ink">Share with the team <span className="text-muted">· otherwise only you see it</span></span>} />
+    </Dialog>
   );
 }

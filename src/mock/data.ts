@@ -54,10 +54,75 @@ const ROWS: Row[] = [
   ["E260348", "CR", "Sagebrush Midstream", "Unit 1", "SL", "VR", "ddnnd", "Delivered", "Billing", 3, "Nov 26", false, "", "Invoice 4471 sent 11/28", "", "", "", 24],
 ];
 
-export const WORK_ORDERS: WorkOrder[] = ROWS.map((a) => ({
+const HANDED_OFF: WorkOrder[] = ROWS.map((a) => ({
   wo: a[0], type: a[1], customer: a[2], site: a[3], eng: a[4], qc: a[5], stages: stages(a[6]), status: a[7], holder: a[8],
   days: a[9], due: a[10], dueLate: a[11], next: a[12], note: a[13], flag: a[14], link: a[15], dialogField: a[16], hours: a[17],
 }));
+
+// ---------- More jobs, so the Schedule is about as full as the real Eng Sched (added for the Schedule review) ----------
+// Stage of each status (0 Prelim, 1 Field, 2 Model, 3 Prelim results, 4 Report), its holder, the main next step,
+// and the field the next move asks for. A sketch of the Status Map for sample data only.
+const STATUS_INFO: Record<string, { holder: Holder; stage: number; next: (t: WoType) => string; ask?: string }> = {
+  "Request Received": { holder: "Urban", stage: 0, next: () => "Start" },
+  "Info Review": { holder: "Urban", stage: 0, next: (t) => (["NMP", "NIA", "SIG"].includes(t) ? "Ready for Modeling" : "Scheduled") },
+  "Waiting on Surface Permission": { holder: "Customer", stage: 0, next: () => "Scheduled" },
+  "Waiting on Customer: Info": { holder: "Customer", stage: 0, next: (t) => (["NMP", "NIA", "SIG"].includes(t) ? "Ready for Modeling" : "Scheduled") },
+  "Ready for Modeling": { holder: "Urban", stage: 2, next: () => "Modeling" },
+  Modeling: { holder: "Urban", stage: 2, next: () => "Model QC" },
+  "Waiting for Model QC": { holder: "QC", stage: 2, next: () => "In Model QC" },
+  "In Model QC": { holder: "QC", stage: 2, next: (t) => (["NMP", "NIA"].includes(t) ? "Prelim Results Draft" : "Writing Report") },
+  "Prelim Results Draft": { holder: "Urban", stage: 3, next: () => "Prelim Results QC" },
+  "Waiting on Customer: Prelim Approval": { holder: "Customer", stage: 3, next: () => "Ready for Report" },
+  Scheduled: { holder: "Field", stage: 1, next: () => "Deployed", ask: "Actual deploy date" },
+  Deployed: { holder: "Field", stage: 1, next: () => "Waiting for Processing", ask: "Actual pickup date" },
+  "Waiting for Processing": { holder: "Urban", stage: 1, next: () => "Processing" },
+  Processing: { holder: "Urban", stage: 1, next: () => "Processing QC" },
+  "Writing Report": { holder: "Urban", stage: 4, next: () => "Report QC" },
+  "In Report QC": { holder: "QC", stage: 4, next: () => "Report Edits" },
+  "Report Edits": { holder: "Urban", stage: 4, next: () => "Delivered" },
+};
+const STAGES_USED: Record<WoType, number[]> = { AMB: [0, 1, 4], NMP: [0, 2, 3, 4], NIA: [0, 2, 3, 4], SIG: [0, 1, 2, 4], CM: [0, 1], CR: [0, 1, 4], Other: [0] };
+
+type Extra = [string, WoType, string, string, string, string, string, number, string, boolean, string];
+const EXTRA: Extra[] = [
+  ["E260417", "NMP", "Ridgeline Energy", "Pad 16", "SL", "BJ", "Info Review", 2, "Dec 18", false, "Kickoff call Tue"],
+  ["E260418", "AMB", "Mesa Midstream", "CS-7", "TW", "BJ", "Scheduled", 5, "Dec 16", false, "Deploy Mon 12/7"],
+  ["E260408", "NMP", "Peak Gas Operating", "Site 9", "DP", "BJ", "Modeling", 3, "Dec 10", false, "Barrier option B"],
+  ["E260409", "NIA", "Cobalt Data Center", "Bldg 3", "AR", "VR", "Ready for Modeling", 4, "Dec 17", false, "Info complete 11/28"],
+  ["E260403", "AMB", "Juniper Basin Energy", "Well 25", "TW", "BJ", "Writing Report", 2, "Dec 8", false, ""],
+  ["E260399", "NMP", "Sagebrush Midstream", "Station 2", "SL", "BJ", "Prelim Results Draft", 1, "Dec 11", false, "Two receptor options"],
+  ["E260396", "AMB", "Ridgeline Energy", "Pad 12", "AR", "BJ", "Processing", 6, "Dec 9", false, "Wind data gap Sat"],
+  ["E260394", "SIG", "Peak Gas Operating", "Site 3", "DP", "VR", "In Model QC", 3, "Dec 7", false, ""],
+  ["E260391", "NMP", "Mesa Midstream", "CS-2", "MK", "BJ", "Writing Report", 4, "Nov 30", true, "Customer moved the date up"],
+  ["E260389", "AMB", "Cobalt Data Center", "Bldg 1 ambient", "TW", "BJ", "Deployed", 2, "Dec 15", false, "Pickup Fri"],
+  ["E260387", "CR", "Ridgeline Energy", "Pad 8", "SL", "VR", "Waiting on Customer: Info", 11, "Dec 21", false, "Need equipment list"],
+  ["E260385", "NIA", "Juniper Basin Energy", "Well 20", "DP", "BJ", "Waiting on Customer: Prelim Approval", 18, "Dec 12", false, "Chased 11/30"],
+  ["E260382", "AMB", "Sagebrush Midstream", "Unit 4", "AR", "BJ", "In Report QC", 2, "Dec 6", false, ""],
+  ["E260380", "NMP", "Cobalt Data Center", "Bldg 4", "MK", "VR", "Waiting for Model QC", 5, "Dec 13", false, ""],
+  ["E260378", "SIG", "Mesa Midstream", "CS-4", "TW", "VR", "Processing", 9, "Dec 10", false, "Drone imagery in"],
+  ["E260376", "CM", "Peak Gas Operating", "Site 7", "SL", "", "Scheduled", 3, "Dec 8", false, "Monthly visit"],
+  ["E260374", "NMP", "Ridgeline Energy", "Pad 5", "DP", "BJ", "Report Edits", 1, "Dec 3", true, "QC notes back today"],
+  ["E260372", "AMB", "Mesa Midstream", "CS-6", "MK", "BJ", "Waiting for Processing", 1, "Dec 14", false, "Monitors back Mon"],
+  ["E260369", "NIA", "Sagebrush Midstream", "Unit 9", "AR", "VR", "Modeling", 7, "Nov 30", true, "Waiting on terrain data"],
+  ["E260419", "AMB", "Cobalt Data Center", "Bldg 5", "", "", "Request Received", 0, "Jan 12", false, ""],
+  ["E260420", "NMP", "Peak Gas Operating", "Site 14", "", "", "Request Received", 2, "Dec 23", false, "Customer sent site plan"],
+  ["E260367", "CR", "Juniper Basin Energy", "Well 9", "TW", "VR", "Waiting on Customer: Info", 26, "—", false, "No reply since 11/6"],
+  ["E260364", "NMP", "Mesa Midstream", "CS-8", "SL", "BJ", "In Report QC", 4, "Dec 9", false, ""],
+  ["E260362", "AMB", "Ridgeline Energy", "Pad 3", "DP", "BJ", "Waiting on Surface Permission", 15, "Jan 15", false, "Landowner hasn't signed"],
+];
+
+const EXTRA_WOS: WorkOrder[] = EXTRA.map(([wo, type, customer, site, eng, qc, status, days, due, dueLate, note], i) => {
+  const info = STATUS_INFO[status];
+  const used = STAGES_USED[type];
+  return {
+    wo, type, customer, site, eng, qc, status, holder: info.holder, days, due, dueLate, note,
+    stages: [0, 1, 2, 3, 4].map((n): StageState => (!used.includes(n) ? "na" : n < info.stage ? "done" : n === info.stage ? "current" : "upcoming")),
+    next: status === "Request Received" && !eng ? "" : info.next(type),
+    flag: "", link: "", dialogField: info.ask ?? "", hours: Math.round((days * 1.5 + info.stage * 6 + (i % 5) * 2) * 2) / 2,
+  };
+});
+
+export const WORK_ORDERS: WorkOrder[] = [...HANDED_OFF, ...EXTRA_WOS];
 
 export const customerSite = (w: WorkOrder) => `${w.customer} — ${w.site}`;
 export const findWO = (id: string | undefined) => WORK_ORDERS.find((w) => w.wo === id);
