@@ -1,0 +1,23 @@
+@import "./tokens.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body, #root { height: 100%; }
+  body { margin: 0; line-height: 1.45; }
+  button { font-family: inherit; }
+  a { color: var(--text-link); text-decoration: none; }
+  a:hover { color: var(--usg-green-dark); text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+}
+
+@layer components {
+  /* Caps label: column headers, field labels. 1–3 words (Bible §03). */
+  .label-caps { font-size: var(--fs-label); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+  .num { font-variant-numeric: lining-nums tabular-nums; text-align: right; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
