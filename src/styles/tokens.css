@@ -46,6 +46,6 @@
   /* Density */
   --row-compact:32px; --row-comfortable:40px; --control-h:32px; --control-h-sm:26px;
   /* Shell */
-  --sidebar-w:216px; /* unused: no left rail */ --topbar-h:56px; /* was 52; README and mock-up use 56 */ --peek-w:420px; /* ADDED */ --page-pad:24px;
+  --sidebar-w:216px; /* unused: no left rail */ --brandbar-h:44px; --tabbar-h:40px; --topbar-h:84px; /* shell C, D169: green bar 44 + tab row 40 (was one 56 px white bar) */ --peek-w:420px; /* ADDED */ --page-pad:24px;
 }
 body{font-family:var(--font);font-weight:var(--fw-regular);font-size:var(--fs-body);color:var(--text);background:var(--canvas);font-variant-numeric:var(--numeric)}

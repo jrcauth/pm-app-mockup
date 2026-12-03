@@ -1,6 +1,6 @@
-import { HashRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ToastProvider } from "@/ui";
-import { MockupBar, MockupProvider, OptionsProvider, OptionSwitch, useShell } from "./mockup";
+import { MockupBar, MockupProvider, OptionsProvider, OptionSwitch } from "./mockup";
 import { ActionsProvider } from "./actions";
 import { AppShell } from "./Shell";
 import { homeOptions } from "@/features/home";
@@ -12,18 +12,6 @@ import { dashboardOptions } from "@/features/dashboards";
 import { adminOptions } from "@/features/admin";
 import { signInOptions } from "@/features/sign-in";
 import { phoneOptions } from "@/features/phone";
-
-/** Under shell B, Schedule is a view of Work orders, so old /schedule links land there with the same view. */
-function ScheduleRoute() {
-  const shell = useShell();
-  const { search } = useLocation();
-  if (shell === "B") {
-    const q = new URLSearchParams(search);
-    if (!q.get("view")) q.set("view", "call");
-    return <Navigate to={`/work-orders?${q}`} replace />;
-  }
-  return <OptionSwitch options={scheduleOptions} />;
-}
 
 // Every page goes through OptionSwitch so it can carry design options A, B, C during review.
 export function App() {
@@ -38,7 +26,7 @@ export function App() {
                 <Routes>
                   <Route element={<AppShell />}>
                     <Route index element={<OptionSwitch options={homeOptions} />} />
-                    <Route path="schedule" element={<ScheduleRoute />} />
+                    <Route path="schedule" element={<OptionSwitch options={scheduleOptions} />} />
                     <Route path="work-orders" element={<OptionSwitch options={registerOptions} />} />
                     <Route path="wo/:id/:tab?" element={<OptionSwitch options={workOrderOptions} />} />
                     <Route path="time" element={<OptionSwitch options={timeOptions} />} />
