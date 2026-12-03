@@ -26,7 +26,7 @@ const SORTS: { key: SortKey; label: string }[] = [
 ];
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-export function ScheduleList({ register, look = "clean" }: { register?: boolean; look?: Look }) {
+export function ScheduleList({ register, look = "grid" }: { register?: boolean; look?: Look }) {
   const [params, setParams] = useSearchParams();
   const persona = usePersona();
   const nav = useNavigate();
@@ -141,7 +141,7 @@ export function ScheduleList({ register, look = "clean" }: { register?: boolean;
 
   return (
     <div className="flex min-w-0 flex-1">
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className="min-w-0 flex-1 overflow-auto">
         <PageHeader
           title={register ? "Work orders" : "Schedule"}
           meta={`${plural(jobCount, "job")} · ${view.hint}`}
@@ -269,7 +269,7 @@ export function ScheduleList({ register, look = "clean" }: { register?: boolean;
           </div>
         </PageHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col px-6 pb-6 pt-3">
+        <div className="px-6 pb-6 pt-3">
           {walkAt !== null && grouped && (
             <WalkBar
               group={groups[walkAt]}

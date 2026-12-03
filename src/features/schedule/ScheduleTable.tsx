@@ -110,8 +110,10 @@ export function ScheduleTable({ groups, look, comfortable, cols, peekOpen, sel, 
   };
 
   return (
-    <div className={cx("min-h-0 overflow-auto border bg-surface", grid ? "rounded-input border-line-strong" : "rounded-card border-line")}>
-      <div style={{ minWidth }}>
+    // No scroll box of its own: the page scrolls, like a sheet, and the header row stays frozen at the top.
+    // overflow-clip (not auto) keeps the rounded corners without making this a scroll container, so sticky still works.
+    <div style={{ minWidth }} className={cx("overflow-clip border bg-surface", grid ? "rounded-input border-line-strong" : "rounded-card border-line")}>
+      <div>
         <div
           style={{ gridTemplateColumns: template }}
           className={cx(
@@ -130,8 +132,8 @@ export function ScheduleTable({ groups, look, comfortable, cols, peekOpen, sel, 
                 <button
                   onClick={() => onToggle(g.key)}
                   className={cx(
-                    "sticky left-0 flex w-full items-center gap-2.5 border-b text-left",
-                    grid ? "h-8 border-line-strong bg-[color:var(--holder-none-bg)] px-2" : "h-10 border-line bg-canvas px-3",
+                    "sticky left-0 z-[1] flex w-full items-center gap-2.5 border-b text-left",
+                    grid ? "top-7 h-8 border-line-strong bg-[color:var(--holder-none-bg)] px-2" : "top-8 h-10 border-line bg-canvas px-3",
                   )}
                 >
                   {isCollapsed ? <ChevronRight size={15} strokeWidth={2} className="text-muted" /> : <ChevronDown size={15} strokeWidth={2} className="text-muted" />}

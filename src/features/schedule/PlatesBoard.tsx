@@ -30,7 +30,7 @@ export function PlatesBoard({ groups, sel, onSelect, onOpen }: {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 gap-3 overflow-auto pb-1">
+    <div className="flex items-start gap-3 pb-1">
       {groups.map((g) => (
         <section
           key={g.key || "unassigned"}
@@ -43,7 +43,7 @@ export function PlatesBoard({ groups, sel, onSelect, onOpen }: {
             over === g.key && "border-brand bg-brand-tint",
           )}
         >
-          <header className="flex flex-col gap-1.5 border-b border-line px-3 py-2.5">
+          <header className="sticky top-0 z-[2] flex flex-col gap-1.5 rounded-t-card border-b border-line bg-canvas px-3 py-2.5">
             <div className="flex items-center gap-2">
               {g.initials ? <Avatar initials={g.initials} size={24} /> : <Avatar size={24} title="Unassigned" />}
               <b className="text-ink">{g.label}</b>
@@ -51,7 +51,7 @@ export function PlatesBoard({ groups, sel, onSelect, onOpen }: {
             </div>
             <EngineerLoad g={g} compact />
           </header>
-          <div className="flex min-h-[60px] flex-col gap-1.5 overflow-auto p-2">
+          <div className="flex min-h-[60px] flex-col gap-1.5 p-2">
             {g.rows.map((w) => {
               const held = w.flag === "hold";
               return (
