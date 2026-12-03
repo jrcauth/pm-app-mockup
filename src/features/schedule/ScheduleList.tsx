@@ -48,7 +48,9 @@ export function ScheduleList({ register }: { register?: boolean }) {
   const { order } = useWOState();
 
   const [sel, setSel] = useState<string | null>(null);
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(() => params.get("q") ?? ""); // ?q= comes from the search palette
+  const qParam = params.get("q");
+  useEffect(() => { if (qParam !== null) setQ(qParam); }, [qParam]);
   const [engF, setEngF] = useState<string[]>([]);
   const [typeF, setTypeF] = useState<string[]>([]);
   const [quick, setQuick] = useState<QuickKey[]>([]);
