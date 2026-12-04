@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { WO_TYPES } from "@/mock/data";
@@ -11,7 +11,7 @@ import { WOPeek } from "@/features/work-order/WOPeek";
 import { woPath } from "@/features/work-order/WorkOrderPage";
 import {
   ALL_COLS, BUCKETS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, bucketOf, dueKey, groupRows, loadCustom, saveCustom,
-  type Bucket, type ColKey, type Group, type QuickKey, type ViewDef, type ViewState,
+  settingsOf, type Bucket, type ColKey, type Group, type QuickKey, type ViewDef, type ViewState,
 } from "./model";
 import { EngineerLoad, ScheduleTable } from "./ScheduleTable";
 import { BarMenu, BarSmart, BarTabs, type Ctl } from "./Toolbars";
@@ -53,7 +53,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
   const qParam = params.get("q");
   useEffect(() => { if (qParam !== null) setQ(qParam); }, [qParam]);
   const [sel, setSel] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSaving] = useState(() => params.get("save") === "open"); // ?save=open shows the Save box (for screenshots)
 
   // ---------- Rows ----------
   const ranked = rank(all, order);
@@ -227,7 +227,16 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
 
       {peek && <WOPeek w={peek} onClose={() => setSel(null)} onOpen={() => open(peek.wo)} />}
 
-      <SaveViewDialog open={saving} onClose={() => setSaving(false)} onSave={saveView} suggested={dirty ? `${view.label} (mine)` : ""} />
+      <SaveViewDialog
+        open={saving}
+        onClose={() => setSaving(false)}
+        onSave={saveView}
+        onUpdate={view.custom && !view.shared && dirty ? () => { updateView(); setSaving(false); } : undefined}
+        from={view.label}
+        state={state}
+        search={q.trim()}
+        suggested={dirty ? `${view.label} (mine)` : ""}
+      />
     </div>
   );
 }
@@ -251,27 +260,64 @@ function WalkBar({ group, index, total, onPrev, onNext, onDone }: { group: Group
   );
 }
 
-function SaveViewDialog({ open, onClose, onSave, suggested }: { open: boolean; onClose: () => void; onSave: (label: string, shared: boolean) => void; suggested: string }) {
+function SaveViewDialog({ open, onClose, onSave, onUpdate, from, state, search, suggested }: {
+  open: boolean;
+  onClose: () => void;
+  onSave: (label: string, shared: boolean) => void;
+  /** Only for your own saved view: overwrite it instead of making a new one. */
+  onUpdate?: () => void;
+  from: string;
+  state: ViewState;
+  search: string;
+  suggested: string;
+}) {
   const [label, setLabel] = useState("");
   const [shared, setShared] = useState(false);
-  useEffect(() => { if (open) { setLabel(suggested); setShared(false); } }, [open, suggested]);
+  const [mode, setMode] = useState<"new" | "update">("new");
+  useEffect(() => { if (open) { setLabel(suggested); setShared(false); setMode(onUpdate ? "update" : "new"); } }, [open, suggested]); // eslint-disable-line react-hooks/exhaustive-deps
+  const updating = mode === "update" && !!onUpdate;
+  const ok = updating || !!label.trim();
+  const submit = () => { if (!ok) return; if (updating) onUpdate!(); else onSave(label.trim(), shared); };
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="Save as a view"
-      subtitle={<span className="text-small text-muted">A view remembers the filters, grouping, sort and columns you have on screen now, so you can come back to them in one click.</span>}
+      subtitle={<span className="text-small text-muted">A view is these settings with a name. Pick it later and they come back in one click. The jobs themselves are not copied.</span>}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!label.trim()} onClick={() => onSave(label.trim(), shared)}>Save view</Button>
+          <Button variant="primary" disabled={!ok} onClick={submit}>{updating ? `Update “${from}”` : "Save view"}</Button>
         </>
       }
     >
-      <Field label="Name" required>
-        <TextInput autoFocus value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && label.trim()) onSave(label.trim(), shared); }} placeholder="e.g. Sam's NMP jobs" />
-      </Field>
-      <Switch on={shared} onChange={setShared} label={<span className="text-ink">Share with the team <span className="text-muted">· otherwise only you see it</span></span>} />
+      {/* Exactly what gets kept. */}
+      <div className="rounded-card border border-line bg-mist px-3 py-2">
+        <div className="label-caps pb-1">What this view keeps</div>
+        <dl className="m-0 grid grid-cols-[72px_1fr] gap-x-3 gap-y-1 text-small">
+          {settingsOf(state).map((r) => (
+            <Fragment key={r.label}>
+              <dt className="text-muted">{r.label}</dt>
+              <dd className={cx("m-0", r.value === "None" ? "text-muted" : "text-ink")}>{r.value}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        {search && <p className="m-0 mt-1.5 text-small text-muted">The search “{search}” is not kept. It comes from the search bar at the top.</p>}
+      </div>
+      {onUpdate && (
+        <div className="flex flex-col gap-1.5 text-body">
+          <label className="flex items-center gap-2"><input type="radio" checked={mode === "update"} onChange={() => setMode("update")} /> Update “{from}” with these settings</label>
+          <label className="flex items-center gap-2"><input type="radio" checked={mode === "new"} onChange={() => setMode("new")} /> Save as a new view</label>
+        </div>
+      )}
+      {!updating && (
+        <>
+          <Field label="Name" required>
+            <TextInput autoFocus value={label} onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") submit(); }} placeholder="e.g. Sam's NMP jobs" />
+          </Field>
+          <Switch on={shared} onChange={setShared} label={<span className="text-ink">Share with the team <span className="text-muted">· otherwise only you see it</span></span>} />
+        </>
+      )}
     </Dialog>
   );
 }

@@ -10,7 +10,7 @@ function Smart() { return <ScheduleList bar="smart" />; }
 function Register() { return <ScheduleList register />; }
 
 export const scheduleOptions: ScreenOption[] = [
-  { id: "A", label: "Tabs + panel", note: "Views stay as tabs, labelled VIEWS; the active tab opens onto a panel with its filters and a line saying what it shows. Search is the top bar only.", Component: Tabs },
+  { id: "A", label: "Tabs + panel", note: "Tabs labelled SAVED VIEWS; Save as view sits with the filters; a change opens an unsaved \"(edited)\" tab; the Save box lists what it keeps.", Component: Tabs },
   { id: "B", label: "View menu", note: "One 'View: Morning call ▾' picker that lists each view with what it shows; a 'Find in this list' box beside the filters.", Component: Menu },
   { id: "C", label: "Smart bar", note: "Status strip with counts (All · Ready · In progress · QC · Customer · Field · Hold); one box for every filter: type 'maya', 'nmp', 'qc'.", Component: Smart },
 ];

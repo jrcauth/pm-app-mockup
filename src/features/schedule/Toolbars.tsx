@@ -3,7 +3,7 @@
 //   A  Tabs + panel: the views stay as tabs, labelled VIEWS, and the active tab opens onto the panel of settings it saved.
 //   B  View menu: one "View: Morning call ▾" picker that explains what a view is; a "Find in this list" box.
 //   C  Smart bar: one box for every filter (type "maya", "nmp", "qc"); status strip with counts above it.
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bookmark, ChevronDown, ListFilter, Search, X } from "lucide-react";
 import { Button, FilterChip, Popover, cx, holderTone } from "@/ui";
 import { MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
@@ -193,52 +193,75 @@ function ViewMenu({ ctl, trigger }: { ctl: Ctl; trigger: (t: () => void) => Reac
 }
 
 // ====================================================================================================
-// A · Tabs + panel
+// A · Tabs + panel (2026-12-04, round 2: "Saved views" label; Save sits with the filters; a change shows as an
+// unsaved tab next to the one you started from; the Save box lists exactly what is kept)
 // ====================================================================================================
+const tabCls = (on: boolean, draft?: boolean) =>
+  cx(
+    "relative flex flex-none items-center rounded-t-input border border-b-0",
+    on ? "z-[1] -mb-px bg-mist pb-px" : "border-transparent",
+    on && (draft ? "border-dashed border-line-strong" : "border-line"),
+  );
+
 export function BarTabs({ ctl }: { ctl: Ctl }) {
-  const changed = ctl.dirty || !!ctl.q;
+  const edited = ctl.dirty;
   return (
     <div>
       <div role="tablist" className="no-scrollbar flex items-end gap-0.5 overflow-x-auto">
-        <span className="label-caps mr-2 flex-none pb-2">Views</span>
+        <span className="label-caps mr-2 flex flex-none items-center gap-1.5 pb-2" title="Each saved view is a set of filters, grouping, sort and columns">
+          <Bookmark size={12} strokeWidth={2.25} />Saved views
+        </span>
         {ctl.views.map((v) => {
-          const on = v.key === ctl.viewKey;
+          const source = v.key === ctl.viewKey;
+          const on = source && !edited;
           return (
-            <span
-              key={v.key}
-              className={cx(
-                "relative flex flex-none items-center rounded-t-input border border-b-0",
-                on ? cx("z-[1] -mb-px bg-mist pb-px", changed ? "border-[color:var(--warning-fg)]" : "border-line") : "border-transparent",
-              )}
-            >
-              <button role="tab" aria-selected={on} title={v.hint} onClick={() => ctl.goView(v.key)}
-                className={cx("whitespace-nowrap px-3 py-1.5 text-body", on ? "font-bold text-brand" : "font-medium text-slate hover:text-brand")}>
-                {v.label}
-                {on && changed && <span className="ml-1 text-[color:var(--warning-fg)]" title="Changed, not saved">●</span>}
-                {v.custom && <span className="ml-1.5 text-label font-semibold text-muted">{v.shared ? "shared" : "mine"}</span>}
-              </button>
-              {v.custom && on && (
-                <button aria-label={`Delete ${v.label}`} onClick={() => ctl.deleteView(v)} className="-ml-2 mr-1 rounded-full p-0.5 text-muted hover:bg-surface hover:text-danger">
-                  <X size={13} strokeWidth={2} />
+            <Fragment key={v.key}>
+              <span className={tabCls(on)}>
+                <button
+                  role="tab"
+                  aria-selected={on}
+                  title={source && edited ? `Back to ${v.label} as saved` : v.hint}
+                  onClick={() => (source ? ctl.reset() : ctl.goView(v.key))}
+                  className={cx("whitespace-nowrap px-3 py-1.5 text-body", on ? "font-bold text-brand" : "font-medium text-slate hover:text-brand")}
+                >
+                  {v.label}
+                  {v.custom && <span className="ml-1.5 text-label font-semibold text-muted">{v.shared ? "shared" : "mine"}</span>}
                 </button>
+                {v.custom && on && (
+                  <button aria-label={`Delete ${v.label}`} onClick={() => ctl.deleteView(v)} className="-ml-2 mr-1 rounded-full p-0.5 text-muted hover:bg-surface hover:text-danger">
+                    <X size={13} strokeWidth={2} />
+                  </button>
+                )}
+              </span>
+              {/* Changing anything opens an unsaved tab next to the view it came from: keep it, or close it to go back. */}
+              {source && edited && (
+                <span role="tab" aria-selected className={tabCls(true, true)} title="Your changes. Not saved yet.">
+                  <span className="whitespace-nowrap py-1.5 pl-3 text-body font-bold italic text-brand">{v.label} (edited)</span>
+                  <button onClick={ctl.startSave} className="ml-2 rounded-[4px] px-1.5 py-0.5 text-small font-semibold text-brand hover:bg-surface">Save</button>
+                  <button aria-label="Discard changes" title={`Discard changes, back to ${v.label}`} onClick={ctl.reset} className="mr-1.5 rounded-full p-0.5 text-muted hover:bg-surface hover:text-ink">
+                    <X size={13} strokeWidth={2} />
+                  </button>
+                </span>
               )}
-            </span>
+            </Fragment>
           );
         })}
-        <button onClick={ctl.startSave} className="flex-none whitespace-nowrap px-3 py-1.5 text-body text-muted hover:text-brand">+ New view</button>
       </div>
       {/* The panel belongs to the active tab: what it shows, in words, and the settings themselves. */}
-      <div className={cx("flex flex-col gap-2 rounded-b-card rounded-tr-card border bg-mist px-3 py-2.5", changed ? "border-[color:var(--warning-fg)]" : "border-line")}>
+      <div className={cx("flex flex-col gap-2 rounded-b-card rounded-tr-card border bg-mist px-3 py-2.5", edited ? "border-dashed border-line-strong" : "border-line")}>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small">
-          <span className="text-muted">This view shows</span>
+          <span className="text-muted">{edited ? "Showing" : "This view shows"}</span>
           <span className="font-semibold text-ink">{describe(ctl.state)}{ctl.q && ` · matching “${ctl.q}”`}</span>
-          <span className="flex-1" />
-          <Changed ctl={ctl} label="Not saved" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Filters ctl={ctl} withSearchChip />
           <span className="flex-1" />
           <GroupSort ctl={ctl} />
+          <span className="mx-0.5 h-5 w-px bg-line-strong" />
+          <Button size="sm" variant={edited ? "primary" : "secondary"} disabled={!edited} icon={<Bookmark size={13} />} onClick={ctl.startSave}
+            title={edited ? "Save these filters, grouping, sort and columns as a view" : "Change a filter, the grouping, sort or columns, then save it as a view"}>
+            Save as view
+          </Button>
         </div>
       </div>
     </div>

@@ -135,6 +135,24 @@ export function describe(s: ViewState): string {
   return [SCOPE_WORDS[s.scope] + (f.length ? `, ${f.join(", ")}` : ""), s.group !== "none" ? `grouped by ${GROUP_WORDS[s.group]}` : "", SORT_WORDS[s.sort]].filter(Boolean).join(" · ");
 }
 
+/** What a view keeps, line by line, for the Save box: "Filters: Engineer Maya Kim · Type NMP", "Group: Status" … */
+export function settingsOf(s: ViewState): { label: string; value: string }[] {
+  const f: string[] = [];
+  if (s.eng.length) f.push(`Engineer: ${s.eng.map((e) => (e ? personName(e) : "Unassigned")).join(", ")}`);
+  if (s.type.length) f.push(`Type: ${s.type.join(", ")}`);
+  if (s.customer.length) f.push(`Customer: ${s.customer.join(", ")}`);
+  if (s.status.length) f.push(`Status: ${s.status.map((b) => BUCKETS.find((x) => x.key === b)!.label).join(", ")}`);
+  for (const k of s.quick) f.push(QUICK.find((x) => x.key === k)!.label);
+  const cols = ALL_COLS.filter((c) => s.cols.includes(c.key)).map((c) => c.label);
+  return [
+    { label: "Jobs", value: SCOPE_WORDS[s.scope] },
+    { label: "Filters", value: f.length ? f.join(" · ") : "None" },
+    { label: "Group", value: s.group === "none" ? "No grouping" : GROUP_WORDS[s.group].replace(/^./, (c) => c.toUpperCase()) },
+    { label: "Sort", value: SORT_WORDS[s.sort].replace(/^./, (c) => c.toUpperCase()) },
+    { label: "Columns", value: cols.join(", ") },
+  ];
+}
+
 export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
   if (group === "none") return [{ key: "all", label: "", rows, kind: "none" }];
   if (group === "engineer") {
