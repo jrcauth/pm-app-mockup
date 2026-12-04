@@ -1,9 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { WorkOrder } from "@/mock/data";
-import { Button, Dialog, Field, Segmented, StatusPill, TextInput, cx } from "@/ui";
-import { ENGINEERS, PEOPLE_QC, holderOf, milestoneOf, neededFor, personName, skippedBetween } from "@/features/work-order/data";
+import { Button, Dialog, Field, StatusPill, TextInput, cx } from "@/ui";
+import { ENGINEERS, PEOPLE_QC, holderOf, milestoneOf, neededFor, skippedBetween } from "@/features/work-order/data";
 
-type SkipAnswer = "date" | "didnot" | "unknown";
 export interface MoveResult { to: string; eng: string; qc: string; date: string }
 
 const TODAY_ISO = "2026-12-02"; // the mock-up's "today"
@@ -12,7 +11,7 @@ const TYPED_DATE: Record<string, string> = { Deployed: "Actual deploy date", "Wa
 
 // Every status change opens this box (D171): the milestone date (today, change it to backdate), the engineer
 // (who has it now; change it at a handoff), the QC reviewer when it goes to QC, and an answer for every milestone
-// jumped over (D132), and any missing field this move needs (D114). Everything is pre-filled, so a normal move is the click plus Enter.
+// jumped over (a date or N/A, D172), and any missing field this move needs (D114). Everything is pre-filled; Enter moves.
 export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
   wo: WorkOrder | null;
   to: string;
@@ -23,7 +22,8 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
   const [date, setDate] = useState("");
   const [eng, setEng] = useState("");
   const [qc, setQc] = useState("");
-  const [skips, setSkips] = useState<Record<string, { a?: SkipAnswer; d?: string }>>({});
+  // A skipped milestone is answered with its date or N/A (it did not happen on this job) (D172).
+  const [skips, setSkips] = useState<Record<string, { na?: boolean; d?: string }>>({});
   const [fields, setFields] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
   useEffect(() => {
@@ -45,11 +45,11 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
     date: !date ? "Needed to make this move." : future ? "Can't be in the future." : "",
     eng: !eng ? "Who has it now? Pick the engineer." : "",
     qc: toQC && !qc ? "Who reviews it?" : "",
-    skips: skipped.some((s) => !skips[s.status]?.a),
+    skips: skipped.some((s) => !skips[s.status]?.na && !skips[s.status]?.d),
     fields: needed.some((m) => !fields[m.field]?.trim()),
   };
   const ok = !errors.date && !errors.eng && !errors.qc && !errors.skips && !errors.fields;
-  const allSkips = (a: SkipAnswer) => setSkips(Object.fromEntries(skipped.map((s) => [s.status, { a }])));
+  const allNA = () => setSkips(Object.fromEntries(skipped.map((s) => [s.status, { na: true }])));
   const confirm = () => { if (ok) onConfirm(wo, { to, eng, qc, date }); else setTried(true); };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !["TEXTAREA", "BUTTON", "SELECT"].includes((e.target as HTMLElement).tagName)) { e.preventDefault(); confirm(); }
@@ -70,7 +70,6 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
       }
       footer={
         <>
-          <span className="mr-auto self-center text-small text-muted">Enter to move</span>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={confirm}>Move</Button>
         </>
@@ -81,9 +80,8 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
           label={typed ?? milestoneOf(to)}
           required
           error={tried ? errors.date || undefined : future ? errors.date : undefined}
-          hint={typed ? "The day it happened, not the day you click (D115)." : date && date !== TODAY_ISO && !future ? "Backdated. Saved as backdated in the milestone record." : "Today. Change it if it happened earlier."}
         >
-          <TextInput type="date" value={date} max={TODAY_ISO} onChange={(e) => setDate(e.target.value)} invalid={(tried && !date) || future} autoFocus={!!typed} className="w-[180px]" />
+          <div className="w-[180px]"><TextInput type="date" value={date} max={TODAY_ISO} onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* typing still works */ } }} onChange={(e) => setDate(e.target.value)} invalid={(tried && !date) || future} autoFocus={!!typed} /></div>
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
@@ -91,7 +89,6 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
             label="Engineer"
             required
             error={tried ? errors.eng || undefined : undefined}
-            hint={!eng ? undefined : eng !== wo.eng ? (wo.eng ? `Hands off from ${personName(wo.eng)}.` : "Assigns it.") : "Change it if someone else picks this up."}
           >
             <PersonSelect value={eng} onChange={setEng} people={ENGINEERS} invalid={tried && !eng} autoFocus={!typed && !wo.eng} />
           </Field>
@@ -103,43 +100,51 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
         </div>
 
         {needed.map((m) => (
-          <Field key={m.field} label={m.field} required error={tried && !fields[m.field]?.trim() ? `Needed by ${m.neededBy}.` : undefined} hint={`Still missing. ${m.neededBy} needs it.`}>
+          <Field key={m.field} label={m.field} required error={tried && !fields[m.field]?.trim() ? `Needed by ${m.neededBy}.` : undefined} >
             <TextInput value={fields[m.field] ?? ""} onChange={(e) => setFields((f) => ({ ...f, [m.field]: e.target.value }))} invalid={tried && !fields[m.field]?.trim()} />
           </Field>
         ))}
 
         {skipped.length > 0 && (
           <div className="flex flex-col gap-2 rounded-input bg-canvas p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <b className="flex-1 text-ink">{skipped.length === 1 ? "1 skipped milestone needs an answer" : `${skipped.length} skipped milestones need an answer`}</b>
-              {skipped.length > 1 && (
-                <span className="flex items-center gap-2 text-small">
-                  <span className="text-muted">All:</span>
-                  <button onClick={() => allSkips("didnot")} className="font-semibold text-brand hover:text-brand-dark">Didn't happen</button>
-                  <button onClick={() => allSkips("unknown")} className="font-semibold text-brand hover:text-brand-dark">Date unknown</button>
-                </span>
-              )}
+            <div className="flex items-center gap-2">
+              <b className="flex-1 text-ink">{skipped.length === 1 ? "1 skipped milestone" : `${skipped.length} skipped milestones`}</b>
+              {skipped.length > 1 && <button onClick={allNA} className="text-small font-semibold text-brand hover:text-brand-dark">All N/A</button>}
             </div>
-            <span className="text-small text-muted">Moving straight to {to} jumps over these. A date if you know it; otherwise say so (D132).</span>
             {skipped.map((s) => {
               const v = skips[s.status] ?? {};
-              const set = (patch: { a?: SkipAnswer; d?: string }) => setSkips((x) => ({ ...x, [s.status]: { ...x[s.status], ...patch } }));
+              const bad = tried && !v.na && !v.d;
+              const set = (next: { na?: boolean; d?: string }) => setSkips((x) => ({ ...x, [s.status]: next }));
               return (
-                <div key={s.status} className="flex flex-col gap-1.5 border-t border-line pt-2 first-of-type:border-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={cx("flex-1", tried && !v.a ? "font-semibold text-danger" : "text-ink")}>{s.milestone}</span>
-                    <Segmented
-                      size="sm"
-                      options={[{ key: "date", label: "Date…" }, { key: "didnot", label: "Didn't happen" }, { key: "unknown", label: "Date unknown" }] as { key: SkipAnswer; label: string }[]}
-                      value={v.a as SkipAnswer}
-                      onChange={(a) => set({ a })}
-                    />
+                <div key={s.status} className="flex items-center gap-2 border-t border-line pt-2 first-of-type:border-0">
+                  <span className={cx("min-w-0 flex-1", bad ? "font-semibold text-danger" : v.na ? "text-muted line-through" : "text-ink")}>{s.milestone}</span>
+                  <div className="w-[160px] flex-none">
+                  <TextInput
+                    type="date"
+                    value={v.d ?? ""}
+                    max={TODAY_ISO}
+                    disabled={v.na}
+                    aria-label={`${s.milestone} date`}
+                    onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* older browsers: the field still takes typing */ } }}
+                    onChange={(e) => set({ d: e.target.value })}
+                    invalid={bad}
+                    className="disabled:opacity-40"
+                  />
                   </div>
-                  {v.a === "date" && <TextInput type="date" value={v.d ?? ""} max={TODAY_ISO} onChange={(e) => set({ d: e.target.value })} className="w-[180px]" />}
+                  <button
+                    onClick={() => set(v.na ? {} : { na: true })}
+                    aria-pressed={!!v.na}
+                    className={cx(
+                      "h-control flex-none rounded-input border px-3 text-small font-semibold",
+                      v.na ? "border-ink bg-ink text-white" : bad ? "border-danger text-danger" : "border-line-strong text-slate hover:border-ink",
+                    )}
+                  >
+                    N/A
+                  </button>
                 </div>
               );
             })}
-            {tried && errors.skips && <span className="text-small text-danger">Answer each one. The date itself is optional.</span>}
+            {tried && errors.skips && <span className="text-small text-danger">Pick a date or N/A for each.</span>}
           </div>
         )}
 
