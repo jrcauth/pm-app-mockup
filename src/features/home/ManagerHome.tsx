@@ -42,7 +42,7 @@ function AssignMenu({ wo }: { wo: WorkOrder }) {
   );
 }
 
-/** Manager and super-user home: tiles that open the Schedule, unassigned, stuck, who has room, approvals. */
+/** Manager and super-user home: tiles that open the Schedule, unassigned, stuck, team hours, approvals. */
 export function ManagerHome() {
   const me = usePersona();
   const nav = useNavigate();
@@ -98,17 +98,18 @@ export function ManagerHome() {
         <div className="flex min-w-0 flex-col gap-4">
           <PlainCard>
             <div className="flex items-baseline">
-              <h2 className="m-0 text-section text-ink">Who has room</h2>
+              <h2 className="m-0 text-section text-ink">Team this week</h2>
               <span className="ml-auto text-small text-muted">active jobs · hours logged this week</span>
             </div>
             {WHO_HAS_ROOM.map((p) => {
-              const over = p.hours > 40;
+              // Bars compare people to each other, not to a 40 h week (D185).
+              const most = Math.max(...WHO_HAS_ROOM.map((x) => x.hours));
               const jobs = p.jobs.startsWith("QC ") ? `${p.jobs.slice(3)} QC jobs` : `${p.jobs} jobs`;
               return (
                 <div key={p.name} className="grid grid-cols-[90px_minmax(0,1fr)_90px] items-center gap-2.5">
                   <span className="ellipsis text-ink">{p.name}</span>
                   <div className="h-2.5 overflow-hidden rounded-full bg-sunken">
-                    <div className="h-full" style={{ width: `${p.pct}%`, background: over ? "var(--danger)" : "var(--chart-1)" }} />
+                    <div className="h-full" style={{ width: `${(p.hours / most) * 100}%`, background: "var(--chart-1)" }} />
                   </div>
                   <span className="text-right text-small">{jobs} · {p.hours} h</span>
                 </div>

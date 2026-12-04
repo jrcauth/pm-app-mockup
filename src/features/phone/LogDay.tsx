@@ -62,7 +62,7 @@ export function LogDay({ entries, setEntries }: { entries: Entry[]; setEntries: 
         {isPTO && (
           <PhoneCard className="gap-0.5">
             <b className="text-ink">Time off · PTO</b>
-            <span className="text-small">8 h off available hours. Nothing to log.</span>
+            <span className="text-small">A day off. Nothing to log.</span>
           </PhoneCard>
         )}
         {!isPTO && todays.length === 0 && (

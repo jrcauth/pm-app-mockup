@@ -295,7 +295,7 @@ export const SCORECARD = [
   { label: "Delivered", value: "41", delta: "▲ 6 vs Q3", good: true, def: "Jobs reaching Delivered" },
   { label: "On time", value: "83%", delta: "▲ 4 pts", good: true, def: "Delivered on or before client due" },
   { label: "Median cycle time", value: "24 d", delta: "▼ 3 d (faster)", good: true, def: "Request received → Delivered" },
-  { label: "Billable share", value: "61%", delta: "▼ 2 pts", good: false, def: "In-scope WO hours ÷ available" },
+  { label: "Billable share", value: "61%", delta: "▼ 2 pts", good: false, def: "In-scope WO hours ÷ all hours logged" },
 ];
 
 export const HT_BY_TYPE = [["NMP", 74], ["NIA", 61], ["SIG", 45], ["AMB", 38], ["CR", 29], ["CM", 12]] as const;

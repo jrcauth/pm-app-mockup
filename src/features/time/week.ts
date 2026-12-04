@@ -91,8 +91,6 @@ export function buckets(w: Week) {
   return { total: wo + general, wo, oos, general };
 }
 
-/** 8 h a weekday, less time off and company holidays (N21). */
-export const availableHours = (w: Week) => 40 - 8 * w.off.filter((o, d) => isDayOff(o) && d < 5).length;
 
 /** Totals print "0.5", cells print ".5" (as in the handoff). */
 export const fmtTotal = (n: number) => String(n);

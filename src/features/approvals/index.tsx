@@ -9,7 +9,7 @@ import { APPROVALS, DAYS } from "@/mock/data";
 import { WeekGrid } from "@/features/time/WeekGrid";
 import { WeekNav } from "@/features/time/WeekNav";
 import { FloatingMenu } from "@/features/time/FloatingMenu";
-import { availableHours, buckets, insertGroup, isGeneral, lineTotal, weekOf, type Week, type WeekLine } from "@/features/time/week";
+import { buckets, insertGroup, isGeneral, lineTotal, weekOf, type Week, type WeekLine } from "@/features/time/week";
 import { buildWeek, checksFor } from "./reviewWeek";
 
 // Week under review is Nov 23 (one before the current week in My time).
@@ -112,7 +112,7 @@ function Approvals() {
           {isReviewWeek && <span className="ml-auto whitespace-nowrap text-small text-muted">{inCount} of {APPROVALS.length} in</span>}
         </div>
         <span className="text-small text-muted">
-          {isReviewWeek ? `Thanksgiving Thu–Fri · ${availableHours(week)} h available each` : "No company holidays · 40 h available each"}
+          {isReviewWeek ? "Company holidays Thu–Fri (Thanksgiving)" : "No company holidays"}
         </span>
       </div>
 
@@ -142,7 +142,7 @@ function Approvals() {
               <i style={{ width: `${(pb.general / t) * 100}%`, background: "var(--chart-5)" }} />
             </span>
             <span className="text-small text-muted">
-              {pb.total} / {availableHours(w)} h · WO {pb.wo} · OOS {pb.oos} · General {pb.general}
+              {pb.total} h · WO {pb.wo} · OOS {pb.oos} · General {pb.general}
               {n > 0 && <b className="text-danger"> · {n} to check</b>}
             </span>
           </button>

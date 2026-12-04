@@ -90,18 +90,17 @@ export function FigureTile({ label, value, delta, deltaGood, def, big }: {
   );
 }
 
-/** Week pace in one line: label, WO/General bar, logged / available, state, action (PaceBar, inline variant). */
-export function WeekPaceCard({ range, sub, logged, available, wo, general, state, action }: {
+/** The week in one line: label, WO/General split of the hours logged, total, state, action. No target (D185). */
+export function WeekPaceCard({ range, sub, logged, wo, general, state, action }: {
   range: string;
   sub: string;
   logged: number;
-  available: number;
   wo: number;
   general: number;
   state: TimesheetState;
   action: ReactNode;
 }) {
-  const pct = (n: number) => `${Math.min(100, (n / available) * 100)}%`;
+  const pct = (n: number) => `${logged ? (n / logged) * 100 : 0}%`;
   return (
     <section className="flex flex-wrap items-center gap-4 rounded-card border border-line bg-surface px-4 py-3.5">
       <div className="flex flex-col gap-0.5">
@@ -113,7 +112,7 @@ export function WeekPaceCard({ range, sub, logged, available, wo, general, state
         <i style={{ width: pct(general), background: "var(--chart-2)" }} />
       </div>
       <span className="font-bold text-ink">
-        {logged} <span className="font-normal text-muted">/ {available} h</span>
+        {logged} <span className="font-normal text-muted">h logged</span>
       </span>
       <TimesheetPill state={state} />
       {action}

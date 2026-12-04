@@ -12,7 +12,6 @@ export const DAYS = [
 ];
 export const TODAY = 2;
 export const PTO_DAYS = [4];
-export const AVAILABLE = 32; // 40 h less Friday's PTO (N21)
 
 let next = 1;
 export const newId = () => next++;

@@ -42,7 +42,7 @@ const STARTING: StartTile[] = [
   { id: "c4", title: "Avg Human Time per study type, by employee", badge: "MANAGERS + LEADERSHIP", perPerson: true, stamp: "Hours per delivered job", body: () => <HeatByPerson /> },
   { id: "c5", title: "Training received", stamp: "Training Received task · by training category", body: () => <TrainingReceived /> },
   { id: "c6", title: "Training administered", stamp: "Training Administered task", body: () => <TrainingGiven /> },
-  { id: "c7", title: "Average hours worked per week", badge: "MANAGERS + LEADERSHIP", perPerson: true, stamp: "Line = 40 h · weeks with time off use available hours", body: () => <AvgWeek /> },
+  { id: "c7", title: "Average hours worked per week", badge: "MANAGERS + LEADERSHIP", perPerson: true, stamp: "Approved hours logged per week · no target", body: () => <AvgWeek /> },
   { id: "c8", title: "Each person's split of time", stamp: "Share of approved hours", body: () => <TimeSplit /> },
 ];
 

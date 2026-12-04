@@ -2,7 +2,7 @@ import { useState } from "react";
 import { customerSite, prioritised } from "@/mock/data";
 import { Avatar, cx, holderTone, StatusPill, TypeTag, useToast } from "@/ui";
 import { PhoneCard, PhoneHeader, PhoneNextStep } from "./Frame";
-import { AVAILABLE, sum, type Entry } from "./entries";
+import { sum, type Entry } from "./entries";
 
 const ME = "MK"; // the phone views show the engineer persona
 
@@ -17,7 +17,7 @@ export function MyWork({ entries }: { entries: Entry[] }) {
   const logged = sum(entries);
   const wo = sum(entries.filter((e) => e.wo !== "General"));
   const general = logged - wo;
-  const pct = (n: number) => `${Math.min(100, (n / AVAILABLE) * 100)}%`;
+  const pct = (n: number) => `${logged ? (n / logged) * 100 : 0}%`;
 
   return (
     <>
@@ -31,7 +31,7 @@ export function MyWork({ entries }: { entries: Entry[] }) {
             <i style={{ width: pct(wo), background: "var(--chart-1)" }} />
             <i style={{ width: pct(general), background: "var(--chart-5)" }} />
           </div>
-          <b className="text-small text-ink">{logged} / {AVAILABLE} h</b>
+          <b className="text-small text-ink">{logged} h logged</b>
         </div>
       </PhoneHeader>
 

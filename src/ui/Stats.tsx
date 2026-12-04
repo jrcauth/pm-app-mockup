@@ -36,14 +36,14 @@ export function DataStamp({ children = "Approved hours only · calculated 8:02 a
   );
 }
 
-// Week pace: available hours after time off (N21), split WO / General.
-export function PaceBar({ logged, available, wo, general, compact }: { logged: number; available: number; wo: number; general: number; compact?: boolean }) {
-  const pct = (n: number) => `${Math.min(100, (n / available) * 100)}%`;
+// Hours logged this week, split WO / General. No target (D185): the bar is the split of what was logged.
+export function PaceBar({ logged, wo, general, compact }: { logged: number; wo: number; general: number; compact?: boolean }) {
+  const pct = (n: number) => `${logged ? (n / logged) * 100 : 0}%`;
   return (
     <div className={cx("flex flex-col gap-1.5", compact ? "min-w-[180px]" : "")}>
       <div className="flex items-baseline gap-1">
         <span className={cx("font-bold text-ink", compact ? "text-section" : "text-stat")}>{logged}</span>
-        <span className="text-small text-muted">/ {available} h</span>
+        <span className="text-small text-muted">h logged</span>
       </div>
       <div className="flex h-2 overflow-hidden rounded-full bg-sunken">
         <i style={{ width: pct(wo), background: "var(--chart-1)" }} />
@@ -53,7 +53,6 @@ export function PaceBar({ logged, available, wo, general, compact }: { logged: n
         <div className="flex flex-wrap gap-x-3 text-small text-muted">
           <span>Work orders {wo}</span>
           <span>General {general}</span>
-          <span>to log {Math.max(0, available - logged)}</span>
         </div>
       )}
     </div>

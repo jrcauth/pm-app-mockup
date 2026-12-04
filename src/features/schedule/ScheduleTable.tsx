@@ -313,17 +313,11 @@ export function EngineerLoad({ g, compact }: { g: Group; compact?: boolean }) {
   const yourMove = g.rows.filter((w) => w.holder === "Urban" && w.flag !== "hold").length;
   const waiting = g.rows.filter((w) => w.holder === "QC" || w.holder === "Customer" || w.holder === "Field").length;
   const late = g.rows.filter((w) => w.dueLate).length;
-  const over = h > 40;
   return (
     <span className={cx("flex items-center gap-3 text-small", compact && "flex-wrap gap-x-2 gap-y-1")}>
       {!compact && <span className="text-muted">{yourMove} to do · {waiting} waiting</span>}
       {late > 0 && <span className="font-bold text-danger">{late} overdue</span>}
-      <span className="flex items-center gap-1.5" title="Hours logged this week vs 40">
-        <span className="h-1.5 w-20 overflow-hidden rounded-full bg-sunken">
-          <i className="block h-full rounded-full" style={{ width: `${Math.min(100, (h / 40) * 100)}%`, background: over ? "var(--danger)" : "var(--chart-1)" }} />
-        </span>
-        <span className={cx("num font-semibold", over ? "text-danger" : "text-ink")}>{h} h</span>
-      </span>
+      <span className="num font-semibold text-ink" title="Hours logged this week (no target, D185)">{h} h this week</span>
     </span>
   );
 }

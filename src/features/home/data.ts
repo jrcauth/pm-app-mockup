@@ -9,12 +9,11 @@ export const TODAY_LABEL = "Wednesday, December 2";
 export interface WeekPace {
   range: string;
   sub: string;
-  available: number;
   state: TimesheetState;
 }
-export const ENGINEER_WEEK: WeekPace = { range: "Nov 30 – Dec 6", sub: "1 day PTO Fri · 32 h available", available: 32, state: "Draft" };
+export const ENGINEER_WEEK: WeekPace = { range: "Nov 30 – Dec 6", sub: "Vacation Fri", state: "Draft" };
 export const TIMEONLY_WEEK: WeekPace & { wo: number; general: number } = {
-  range: "Nov 30 – Dec 6", sub: "No time off · 40 h available", available: 40, state: "Draft", wo: 0, general: 24,
+  range: "Nov 30 – Dec 6", sub: "No time off", state: "Draft", wo: 0, general: 24,
 };
 
 export const SENT_BACK = {
@@ -75,7 +74,7 @@ const DEFS = {
   delivered: "Jobs reaching Delivered",
   onTime: "Delivered on or before client due",
   cycle: "Request received → Delivered",
-  billable: "In-scope WO hours ÷ available",
+  billable: "In-scope WO hours ÷ all hours logged",
 };
 
 export const SCORE_BY_PERIOD: Record<Period, { compare: string; tiles: ScoreTile[] }> = {

@@ -9,7 +9,7 @@ const TODAY = new Date(2026, 11, 2); // mock-up date
 const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const parse = (s: string) => new Date(s);
 
-// Holidays (E3): applied to everyone, nobody logs them, each takes 8 h off available hours.
+// Holidays (E3): applied to everyone; nobody logs them. No hours target (D185).
 export function HolidaysTab({ holidays, setHolidays }: { holidays: Holiday[]; setHolidays: (f: (h: Holiday[]) => Holiday[]) => void }) {
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -55,7 +55,7 @@ export function HolidaysTab({ holidays, setHolidays }: { holidays: Holiday[]; se
         )}
       </ListCard>
       <div className="min-w-[240px] max-w-[380px] flex-1 text-small leading-[1.55]">
-        Holidays are added for everyone automatically. Nobody logs them, and each one takes 8 h off available hours that week.
+        Holidays are added to everyone's week automatically. Nobody logs them.
       </div>
     </div>
   );

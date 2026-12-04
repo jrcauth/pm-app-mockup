@@ -131,16 +131,16 @@ function Training({ rows, color }: { rows: readonly (readonly [string, number, s
 export const TrainingReceived = () => <Training rows={DASH.trainingReceived} color={CHART[1]} />;
 export const TrainingGiven = () => <Training rows={DASH.trainingGiven} color={CHART[2]} />;
 
-// 7. Average hours worked per week: scale 0–50 h, line at 40 h, red over 42 h.
+// 7. Average hours worked per week. Bars scaled to the most hours on the chart; no 40 h line or red (D185).
 export function AvgWeek() {
+  const most = Math.max(...DASH.avgWeek.map(([, h]) => h));
   return (
     <>
       {DASH.avgWeek.map(([n, h]) => (
         <Row key={n} cols="90px minmax(0,1fr) 36px">
           <span className="ellipsis text-ink">{n}</span>
           <div className="relative h-3">
-            <Bar width={pct(h, 50)} color={h > 42 ? "var(--danger)" : CHART[0]} title={h > 42 ? "Over 42 h" : undefined} />
-            <i className="absolute -bottom-[3px] -top-[3px] left-[80%] w-[1.5px] bg-ink" />
+            <Bar width={pct(h, most)} color={CHART[0]} />
           </div>
           <b className="num text-ink">{h}</b>
         </Row>
