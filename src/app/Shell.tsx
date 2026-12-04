@@ -67,6 +67,7 @@ function UserMenu() {
 function TopBar({ onSearch }: { onSearch: () => void }) {
   const p = usePersona();
   const nav = useNavigate();
+  const loc = useLocation();
   const { openNewWO } = useActions();
   return (
     <header className="flex flex-none flex-col">
@@ -85,7 +86,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
           <span className="flex-none rounded-[4px] border border-white/30 px-1 text-label font-normal tracking-normal">⌘K</span>
         </button>
         <button
-          onClick={() => nav("/time")}
+          onClick={() => nav(`/time?${new URLSearchParams({ ...(loc.pathname === "/time" ? Object.fromEntries(new URLSearchParams(loc.search)) : {}), add: "1" })}`)}
           className="inline-flex h-control flex-none items-center rounded-full border-[1.5px] border-white/70 px-3.5 font-semibold text-white hover:bg-white/10"
         >
           + Log time

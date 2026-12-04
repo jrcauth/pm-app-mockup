@@ -45,7 +45,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       .filter((k) => !s || NAV[k].label.toLowerCase().includes(s))
       .map((k) => ({ group: "Go to", key: k, label: NAV[k].label, run: go(NAV[k].path) }));
     const create: Hit[] = [
-      { group: "Create" as const, key: "log", label: "Log time", sub: "Open this week's timesheet", run: go("/time") },
+      { group: "Create" as const, key: "log", label: "Log time", sub: "Add a work order to this week's timesheet", run: go("/time?add=1") },
       ...(persona.canNewWO ? [{ group: "Create" as const, key: "new", label: "New work order", run: () => { onClose(); openNewWO(); } }] : []),
     ].filter((h) => !s || h.label.toLowerCase().includes(s));
     return [...wos, ...customers, ...pages, ...create];

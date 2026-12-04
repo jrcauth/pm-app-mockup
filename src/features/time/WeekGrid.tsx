@@ -98,6 +98,7 @@ export function WeekGrid({
                 return (
                   <div
                     key={l.id}
+                    data-line={l.id}
                     style={grid}
                     className={cx(
                       "grid items-center gap-1.5 border-b border-line-row pl-7 pr-3.5 text-ink",
