@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, ReactNode } from "react";
+import { forwardRef, type InputHTMLAttributes, type ReactNode } from "react";
 import { cx } from "./tone";
 
 // Labels sit above the field in caps label style; required fields get a dark * (Bible §08).
@@ -26,9 +26,10 @@ export function Field({ label, required, asked, error, hint, children, className
   );
 }
 
-export function TextInput({ className, invalid, ...rest }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }) {
+export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(function TextInput({ className, invalid, ...rest }, ref) {
   return (
     <input
+      ref={ref}
       className={cx(
         "h-control w-full rounded-input border bg-surface px-2.5 text-body text-ink placeholder:text-muted",
         "focus:border-[1.5px] focus:border-brand focus:shadow-[0_0_0_3px_var(--success-bg)] focus:outline-none",
@@ -38,11 +39,12 @@ export function TextInput({ className, invalid, ...rest }: InputHTMLAttributes<H
       {...rest}
     />
   );
-}
+});
 
-export function TextArea({ className, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+export const TextArea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(function TextArea({ className, ...rest }, ref) {
   return (
     <textarea
+      ref={ref}
       className={cx(
         "min-h-16 w-full rounded-input border border-line-strong bg-surface px-2.5 py-2 text-body text-ink placeholder:text-muted",
         "focus:border-[1.5px] focus:border-brand focus:shadow-[0_0_0_3px_var(--success-bg)] focus:outline-none",
@@ -51,7 +53,7 @@ export function TextArea({ className, ...rest }: React.TextareaHTMLAttributes<HT
       {...rest}
     />
   );
-}
+});
 
 // 2–7 fixed options (Bible §08).
 export function Segmented<K extends string>({ options, value, onChange, size = "md" }: {

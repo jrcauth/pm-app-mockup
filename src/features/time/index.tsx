@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import type { ScreenOption } from "@/app/mockup";
 import { usePersona } from "@/app/mockup";
 import { Page } from "@/app/Shell";
-import { Button, MenuItem, PageHeader, PaceBar, TimesheetPill, cx, fmtHours, useToast, type TimesheetState } from "@/ui";
+import { Button, MenuItem, PageHeader, PaceBar, TimesheetPill, useToast, type TimesheetState } from "@/ui";
 import { MY_WEEK, REVIEW_WEEK, customerSite, findWO, type TimeGroup, type WorkOrder } from "@/mock/data";
 import { WeekGrid, needsNote, type Cell } from "./WeekGrid";
 import { WeekNav } from "./WeekNav";
@@ -13,6 +13,7 @@ import { FloatingMenu } from "./FloatingMenu";
 import { WoPicker, type WoPick } from "./WoPicker";
 import { GeneralPicker, type GeneralPick } from "./GeneralPicker";
 import { TimeOffDialog } from "./TimeOffDialog";
+import { EntryDialog, NotePopover, NoteUnderRow, type EntryInfo } from "./NoteEditors";
 import { GENERAL_CLASSES, taskKey } from "./tasks";
 import {
   availableHours, blankHours, buckets, dayHeads, fromMock, insertGroup, isDayOff, isGeneral, newLineId, noDaysOff, weekRange,
@@ -54,7 +55,11 @@ const kbd = "rounded-[4px] border border-line px-1.5 text-label font-normal trac
 interface WoPickerState { start?: WorkOrder | null; query?: string }
 interface Sel { id: string; d: number }
 
-function MyTime() {
+/** How an entry's note is written: A pop-up by the cell, B an entry box per cell, C a line under the row. */
+type NoteLook = "popup" | "box" | "under";
+interface Editing { id: string; d: number; prev: Hours; fresh: boolean; key?: string }
+
+function MyTime({ look }: { look: NoteLook }) {
   const persona = usePersona();
   const timeOnly = persona.key === "timeonly";
   const toast = useToast();
@@ -67,6 +72,7 @@ function MyTime() {
   const [sel, setSel] = useState<Sel | null>(null);
   const [focusLine, setFocusLine] = useState<string | null>(null);
   const noteRef = useRef<HTMLInputElement>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
 
   const sheetAt = (o: number) => sheets[o] ?? emptySheet(timeOnly);
   const { week, state } = sheetAt(offset);
@@ -219,13 +225,47 @@ function MyTime() {
     withUndo(`Copied ${n} row${n > 1 ? "s" : ""} from last week`, prev);
   };
 
-  // ----- notes: one per entry; required on General (N5) -----
+  // ----- notes: optional on WO time, required on General (C1, N5) -----
+  const infoFor = (id: string, d: number) => {
+    const pos = find(id);
+    if (!pos) return null;
+    const g = week.groups[pos.gi];
+    const l = g.lines[pos.li];
+    const info: EntryInfo = {
+      day: heads[d], where: isGeneral(g) ? "General" : g.wo, what: l.sub || l.task, hours: l.hours[d], note: l.notes?.[d] ?? "", required: isGeneral(g),
+    };
+    return { info, cell: { ...pos, d } as Cell, title: isGeneral(g) ? "General" : `${g.wo} · ${g.title}`, line: l };
+  };
+  const focusUnder = () => {
+    const el = noteRef.current;
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  };
+  /** Open the note for an entry: the pop-up or the entry box, or (C) the line under the row. */
+  const openNote = (c: Cell, key?: string) => {
+    const l = week.groups[c.gi].lines[c.li];
+    if (look === "under") {
+      const cur = l.notes?.[c.d] ?? "";
+      flushSync(() => { setSel({ id: l.id, d: c.d }); if (key) setNote(c, cur ? `${cur} ${key}` : key); });
+      focusUnder();
+      return;
+    }
+    setEditing({ id: l.id, d: c.d, prev: l.hours[c.d], fresh: false, key });
+  };
+  /** Hours typed in a cell. Clearing the hours clears the note; new hours with no note open the pop-up (A). */
+  const onCellTyped = (gi: number, li: number, d: number, v: Hours) => {
+    const l = week.groups[gi].lines[li];
+    const prevH = l.hours[d];
+    onCell(gi, li, d, v);
+    if (v === "") { if (l.notes?.[d]) setNote({ gi, li, d }, ""); return; }
+    if (look === "popup" && v !== prevH && !l.notes?.[d]?.trim()) setEditing({ id: l.id, d, prev: prevH, fresh: true });
+  };
+
   const missing: Sel[] = [];
   week.groups.forEach((g) => g.lines.forEach((l) => l.hours.forEach((_, d) => { if (needsNote(g, l, d) && !isDayOff(week.off[d])) missing.push({ id: l.id, d }); })));
   const showMissing = () => {
-    if (!missing.length) return;
-    setSel(missing[0]);
-    setTimeout(() => noteRef.current?.focus(), 0);
+    const m = missing[0];
+    const pos = m && find(m.id);
+    if (pos) openNote({ ...pos, d: m.d });
   };
 
   const submit = () => {
@@ -310,40 +350,58 @@ function MyTime() {
     </div>
   );
 
-  // ----- the note bar: the selected entry's note, always in view at the bottom of the page -----
-  const selLine = selCell ? week.groups[selCell.gi].lines[selCell.li] : null;
-  const selGroup = selCell ? week.groups[selCell.gi] : null;
-  const selNote = selLine?.notes?.[selCell!.d] ?? "";
-  const noteBar = editable && (
-    <div data-notebar className="sticky bottom-0 z-10 -mx-6 border-t border-line bg-surface px-6 py-2.5 shadow-[0_-6px_16px_rgba(27,27,29,.06)]">
-      {selCell && selLine && selGroup ? (
-        <div className="flex items-center gap-3">
-          <span className="flex min-w-0 max-w-[45%] flex-none items-baseline gap-1.5 text-small">
-            <b className="flex-none text-ink">{heads[selCell.d]}</b>
-            <span className="flex-none text-muted">·</span>
-            <b className="flex-none text-ink">{isGeneral(selGroup) ? "General" : selGroup.wo}</b>
-            <span className="ellipsis text-ink">{selLine.sub || selLine.task}</span>
-            <span className="flex-none text-muted">· {fmtHours(selLine.hours[selCell.d]) || "0"} h</span>
-          </span>
-          <input
-            ref={noteRef}
-            value={selNote}
-            maxLength={500}
-            onChange={(e) => setNote(selCell, e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); focusCell(selLine.id, selCell.d); } }}
-            placeholder={isGeneral(selGroup) ? "Note (required on General): what was this time for?" : "Note: what did you work on? A few words that will help later"}
-            className={cx(
-              "h-control min-w-0 flex-1 rounded-input border bg-surface px-3 text-ink placeholder:text-muted focus:border-[1.5px] focus:border-brand focus:outline-none",
-              needsNote(selGroup, selLine, selCell.d) ? "border-[color:var(--wheat-border)] bg-wheat" : "border-line",
-            )}
-          />
-          <span className="flex-none text-small text-muted"><kbd className={kbd}>Enter</kbd> back to the hours</span>
-        </div>
-      ) : (
-        <span className="text-small text-muted">Click an entry to add its note, or just start typing words in an hour cell. Every entry can have a note; General entries need one.</span>
-      )}
-    </div>
-  );
+  // ----- the open note editor -----
+  const ed = editing ? infoFor(editing.id, editing.d) : null;
+  const nextDay = (d: number, step: -1 | 1) => {
+    for (let x = d + step; x >= 0 && x < 7; x += step) if (!isDayOff(week.off[x])) return x;
+    return -1;
+  };
+  const closeTo = (id: string, d: number) => { setEditing(null); setTimeout(() => focusCell(id, d), 0); };
+  const editors = ed && editing && (look === "popup" ? (
+    <NotePopover
+      key={`${editing.id}-${editing.d}`}
+      cellSelector={`[data-line="${editing.id}"] [data-cell$="-${editing.d}"]`}
+      info={ed.info}
+      initial={editing.key ? `${ed.info.note ? `${ed.info.note} ` : ""}${editing.key}` : ed.info.note}
+      onSave={(t) => { setNote(ed.cell, t); const n = nextDay(editing.d, 1); closeTo(editing.id, n >= 0 ? n : editing.d); }}
+      onCancel={() => {
+        // A General entry can't keep hours without a note: Esc on fresh hours takes them back off.
+        if (editing.fresh && ed.info.required) onCell(ed.cell.gi, ed.cell.li, ed.cell.d, editing.prev);
+        closeTo(editing.id, editing.d);
+      }}
+    />
+  ) : look === "box" ? (
+    <EntryDialog
+      open
+      info={ed.info}
+      title={ed.title}
+      startKey={editing.key}
+      canPrev={nextDay(editing.d, -1) >= 0}
+      canNext={nextDay(editing.d, 1) >= 0}
+      onSave={(h, note, step) => {
+        onCell(ed.cell.gi, ed.cell.li, ed.cell.d, h);
+        setNote(ed.cell, h === "" ? "" : note);
+        if (step) setEditing({ id: editing.id, d: nextDay(editing.d, step), prev: "", fresh: false });
+        else closeTo(editing.id, editing.d);
+      }}
+      onClose={() => closeTo(editing.id, editing.d)}
+    />
+  ) : null);
+
+  const under = look === "under" && editable
+    ? (l: WeekLine) => {
+        if (!sel || sel.id !== l.id) return null;
+        const x = infoFor(sel.id, sel.d);
+        if (!x || isDayOff(week.off[sel.d])) return null;
+        return <NoteUnderRow info={x.info} inputRef={noteRef} onChange={(t) => setNote(x.cell, t)} onDone={() => focusCell(sel.id, sel.d)} />;
+      }
+    : undefined;
+
+  const hint = {
+    popup: "Type hours and a note box opens beside the cell: Enter saves the note, or skips it on WO time. Double-click a cell, or type words in it, to change its note.",
+    box: "Click a cell (or type a number in it) to open the entry: hours, quick buttons and the note. ‹ › in the box move to the next day.",
+    under: "Click a cell and its note opens under the row. Type hours, then words, and the words go into the note. Enter goes back to the hours.",
+  }[look];
 
   return (
     <Page>
@@ -371,32 +429,28 @@ function MyTime() {
           heads={heads}
           today={offset === 0 ? 2 : -1}
           readOnly={!editable}
-          groupHint={(g) => (isGeneral(g) ? "Only for work with no work order · every entry needs a note" : null)}
-          onCell={onCell}
+          groupHint={(g) => (isGeneral(g) ? "Only for work with no work order · a note is required" : null)}
+          onCell={onCellTyped}
           addTask={editable ? addTask : undefined}
           lineActions={(_, gi, li) => lineMenu(gi, li)}
           footer={footer}
-          selected={selCell}
+          selected={look === "under" ? selCell : null}
           onSelect={(c) => setSel({ id: week.groups[c.gi].lines[c.li].id, d: c.d })}
-          onNoteKey={(c, key) => {
-            const l = week.groups[c.gi].lines[c.li];
-            const cur = l.notes?.[c.d] ?? "";
-            // Render the note box now and move focus at once, so the next keys land in it.
-            flushSync(() => { setSel({ id: l.id, d: c.d }); setNote(c, cur ? `${cur} ${key}` : key); });
-            const el = noteRef.current;
-            if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
-          }}
+          onNoteKey={look === "box" ? undefined : (c, key) => openNote(c, key)}
+          cellMode={look === "box" ? "button" : "type"}
+          onCellOpen={(c, key) => openNote(c, key)}
+          afterLine={under}
           onOffClick={(d) => setOffDlg({ day: d })}
         />
         <div className="pb-4 text-small text-muted">
           {editable
-            ? "Typing a number saves it as a draft. Tab moves across, Enter moves down. Start typing words in a cell to write its note."
+            ? `${hint} Notes are optional on WO time and required on General.`
             : state === "Approved"
               ? "This week is approved and locked. A manager can reopen it with a reason. Hover an entry to see its note."
               : "This week is submitted. Your approver can send it back if something needs fixing. Hover an entry to see its note."}
         </div>
-        {noteBar}
       </div>
+      {editors}
 
       <WoPicker
         open={!!woPicker}
@@ -430,12 +484,14 @@ function MyTime() {
   );
 }
 
-// Re-mount per persona so the time-only sheet starts fresh.
-function MyTimeScreen() {
+// Re-mount per persona so the time-only sheet starts fresh. One screen per way of writing notes (under review).
+const screen = (look: NoteLook) => function MyTimeScreen() {
   const p = usePersona();
-  return <MyTime key={p.key} />;
-}
+  return <MyTime key={p.key} look={look} />;
+};
 
 export const timeOptions: ScreenOption[] = [
-  { id: "A", label: "Search box", note: "Picked 12/4 (D183): Add work order and General open a search box; a note on every entry", Component: MyTimeScreen },
+  { id: "A", label: "Note pop-up", note: "Type hours and a small note box pops up beside the cell; Enter skips it on WO time", Component: screen("popup") },
+  { id: "B", label: "Entry box", note: "Click a cell: a box with hours, quick buttons and the note, like the old tracker; ‹ › for the next day", Component: screen("box") },
+  { id: "C", label: "Note under row", note: "Click a cell and its note opens on a line right under that row", Component: screen("under") },
 ];

@@ -26,7 +26,7 @@ const Chip = ({ children, title }: { children: ReactNode; title?: string }) => (
 );
 
 export function WeekGrid({
-  week, mode, heads, today = -1, readOnly, groupHint, onCell, addTask, lineActions, footer, selected, onSelect, onNoteKey, onOffClick,
+  week, mode, heads, today = -1, readOnly, groupHint, onCell, addTask, lineActions, footer, selected, onSelect, onNoteKey, onOffClick, cellMode = "type", onCellOpen, afterLine,
 }: {
   week: Week;
   mode: "edit" | "review";
@@ -49,6 +49,12 @@ export function WeekGrid({
   onNoteKey?: (c: Cell, key: string) => void;
   /** Edit: a day in the Time off row was clicked. */
   onOffClick?: (d: number) => void;
+  /** Edit: "type" = hours are typed in the cell; "button" = a click opens the entry box. */
+  cellMode?: "type" | "button";
+  /** Edit: open the entry's editor (double-click, or a key in button mode). */
+  onCellOpen?: (c: Cell, key?: string) => void;
+  /** Edit: a row under a line (the note under the row). */
+  afterLine?: (l: WeekLine, gi: number, li: number) => ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const edit = mode === "edit";
@@ -59,6 +65,11 @@ export function WeekGrid({
 
   // Tab moves across (native order); Enter moves down, Shift+Enter up. HourCell commits on blur first.
   const onKey = (r: number, c: Cell) => (e: KeyboardEvent) => {
+    if (cellMode === "button" && onCellOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onCellOpen(c); return; }
+      if (e.key.length === 1 && /[0-9.a-z]/i.test(e.key)) { e.preventDefault(); onCellOpen(c, e.key); return; }
+      return;
+    }
     if (onNoteKey && e.key.length === 1 && /[a-z]/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       onNoteKey(c, e.key);
@@ -117,8 +128,8 @@ export function WeekGrid({
                 row += 1;
                 const r = row;
                 return (
+                  <Fragment key={l.id}>
                   <div
-                    key={l.id}
                     data-line={l.id}
                     style={grid}
                     className={cx(
@@ -169,8 +180,23 @@ export function WeekGrid({
                           title={note || undefined}
                           onKeyDown={onKey(r, c)}
                           onFocus={() => onSelect?.(c)}
+                          onDoubleClick={() => !isDayOff(off) && !readOnly && onCellOpen?.(c)}
                           className={cx("inline-flex rounded-input", sel && "outline outline-2 outline-offset-1 outline-[color:var(--usg-green)]")}
                         >
+                          {cellMode === "button" && !isDayOff(off) && !readOnly ? (
+                            <button
+                              type="button"
+                              onClick={() => onCellOpen?.(c)}
+                              className={cx(
+                                "h-[30px] w-14 rounded-input border px-2 text-right font-semibold text-ink hover:border-brand focus:border-[1.5px] focus:border-brand focus:outline-none",
+                                needsNote(g, l, d)
+                                  ? "border-[color:var(--wheat-border)] bg-[linear-gradient(225deg,var(--holder-customer-dot)_7px,var(--wheat-bg)_7px)]"
+                                  : note ? "border-line bg-[linear-gradient(225deg,var(--usg-green)_7px,transparent_7px)]" : "border-line bg-surface",
+                              )}
+                            >
+                              {fmtHours(h)}
+                            </button>
+                          ) : (
                           <HourCell
                             value={isDayOff(off) ? "" : h}
                             state={off === "Hol" ? "holiday" : isDayOff(off) ? "pto" : needsNote(g, l, d) ? "missing" : note ? "note" : undefined}
@@ -178,6 +204,7 @@ export function WeekGrid({
                             readOnly={readOnly}
                             onChange={(v) => onCell?.(gi, li, d, v)}
                           />
+                          )}
                         </span>
                       );
                     })}
@@ -185,6 +212,8 @@ export function WeekGrid({
                     <b className="text-right">{fmtTotal(lineTotal(l))}</b>
                     {lineActions ? lineActions(l, gi, li) : <span />}
                   </div>
+                  {afterLine?.(l, gi, li)}
+                  </Fragment>
                 );
               })}
 
