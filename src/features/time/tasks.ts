@@ -58,3 +58,35 @@ export function taskRows(type: WoType, status: string): TaskRow[] {
   const ordered = [...list.filter(([t]) => t === fit), ...list.filter(([t]) => t !== fit)];
   return ordered.flatMap(([task, subs]) => subs.map((sub) => ({ task, sub, fit: task === fit })));
 }
+
+// ---------- General (non-WO) time (PRD 04 approved: General Time, Lists) ----------
+/** Task · Sub-task in use, most used first. "" = no sub-task. */
+export const GENERAL_TASKS: [string, string][] = [
+  ["Company Administrative", ""], ["Queue Meeting", ""], ["Company Administrative", "Team Meetings"],
+  ["Existing Customer Support", "Non-billable Customer Interactions"], ["Queue Management", ""], ["Existing Customer Support", ""],
+  ["Quoting", ""], ["Product Development", ""], ["Training Administered", ""], ["Training Received", ""], ["Sales", ""],
+  ["Existing Customer Support", "Recurring Customer Meetings"], ["Office Field Support", ""], ["Office Field Support", "Supporting Field Engineering"],
+  ["Office Field Support", "Monitor Fleet Support"], ["Company Administrative", "Office Tasks"], ["Sales", "New Sales Support"],
+  ["Research (Outside of Eng. Job)", ""], ["Business Development", ""], ["Company Administrative", "Time Tracker"], ["Legal", ""],
+  ["Forecasting", ""], ["Research (Outside of Eng. Job)", "Automation"], ["Product Development", "Design"], ["Office Field Support", "Other"],
+  ["Business Development", "Industry Events"], ["Office Field Support", "Wall Layouts for Ops"], ["Human Resources", ""],
+  ["Office Field Support", "Monitor Fleet Support (Field)"], ["Billing", "Invoice Prep"], ["Human Resources", "Clerical"],
+  ["Legal", "Outside Counsel"], ["Sales", "Inside Sales Support"], ["Company Administrative", "Team Building"],
+  ["NPIQ Development", "Bugs/Troubleshooting"], ["Human Resources", "Onboarding"], ["Business Development", "Conferences"], ["Legal", "MSA"],
+  ["Sales", "Lead Scoping"], ["NPIQ Development", "Administrative"], ["Billing", "Invoice Submittal"], ["NPIQ Development", ""],
+  ["Company Administrative", "IT"], ["Business Development", "Event Planning"], ["Safety", "Manual Review"], ["Safety", "Training"],
+  ["Billing", ""], ["Research (Outside of Eng. Job)", "Regulations"], ["Billing", "Invoice Review"], ["Safety", "Compliance"],
+  ["Marketing", "SWAG"], ["Human Resources", "Employee Improvement"], ["Legal", "NDA"], ["Legal", "Patents"],
+  ["Research (Outside of Eng. Job)", "White Papers"], ["Marketing", ""], ["Legal", "Supply Chain"], ["Billing", "AP"],
+  ["NPIQ Development", "Spec Building"], ["Safety", ""],
+];
+export const GENERAL_CLASSES = ["Engineering", "General", "Permanent", "32'", "24'", "NPIQ", "Continuous Monitoring"];
+export const TRAINING_CATEGORIES = [
+  "Field Work/Responsibilities", "SvanNET/SvanPC++", "Other Data Processing", "SIG Data Processing", "SIG Calibration", "SoundPLAN",
+  "Noise Regulations", "Standards/Literature", "Reports", "Onboarding", "Asset Panda", "Industrial Equipment",
+  "Acoustics/Noise Fundamentals", "Engineering Processes", "Company Administrative",
+];
+/** Training Received / Administered take a training category (C4), kept in the sub-task slot. */
+export const isTraining = (task: string) => task.startsWith("Training ");
+/** Customer-facing General tasks: the customer box opens by default, and N63 checks for open WOs. */
+export const isCustomerTask = (task: string) => /Customer Support|Sales|Quoting/.test(task);

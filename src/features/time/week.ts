@@ -3,7 +3,13 @@ import type { Holder } from "@/ui";
 import { DAYS, type TimeGroup } from "@/mock/data";
 
 export type Hours = number | "";
-export type DayOff = "" | "PTO" | "Hol";
+/** Time off types: the old tracker's, plus Remote (Q36). "Hol" is a company holiday, set by the super user. */
+export const OFF_TYPES = ["Vacation", "Sick", "Personal", "Holiday", "Remote", "Other"] as const;
+export type OffType = (typeof OFF_TYPES)[number];
+export type DayOff = "" | "Hol" | OffType;
+/** A day off takes the day's hours away. Remote marks where you worked; you still log hours. */
+export const isDayOff = (o: DayOff) => o !== "" && o !== "Remote";
+export const offLabel = (o: DayOff) => (o === "Hol" ? "Holiday" : o);
 
 export interface WeekLine {
   id: string;
@@ -11,12 +17,19 @@ export interface WeekLine {
   sub: string;
   hours: Hours[];
   oos?: boolean;
+  /** One note per entry (cell), by day. */
+  notes?: string[];
+  /** General rows: General class, and an optional customer and site (C3). Training keeps its category in sub. */
+  cls?: string;
+  customer?: string;
+  site?: string;
+  /** Approvals: the line's note as shown to the approver. */
   note?: string;
   flagged?: boolean;
   sentBack?: boolean;
 }
 export interface WeekGroup { wo: string; title: string; status?: string; holder?: Holder; lines: WeekLine[] }
-export interface Week { groups: WeekGroup[]; off: DayOff[] }
+export interface Week { groups: WeekGroup[]; off: DayOff[]; offNotes?: string[] }
 
 let seq = 0;
 export const newLineId = () => `ln${++seq}`;
@@ -44,10 +57,15 @@ export function fromMock(groups: TimeGroup[]): Week {
       task: l.task,
       sub: l.sub,
       oos: l.oos,
+      // A line-level note from the sample data goes on each entry that has hours.
+      notes: l.notes ?? (l.note ? l.hours.map((h) => (typeof h === "number" && h ? l.note! : "")) : undefined),
+      cls: l.cls,
+      customer: l.customer,
+      site: l.site,
       note: l.note,
       flagged: l.flagged,
       hours: l.hours.map((h, d): Hours => {
-        if (h === "PTO" || h === "Hol") { off[d] = h; return ""; }
+        if (h === "PTO" || h === "Hol") { off[d] = h === "PTO" ? "Vacation" : "Hol"; return ""; }
         return h;
       }),
     })),
@@ -74,7 +92,7 @@ export function buckets(w: Week) {
 }
 
 /** 8 h a weekday, less time off and company holidays (N21). */
-export const availableHours = (w: Week) => 40 - 8 * w.off.filter((o, d) => o && d < 5).length;
+export const availableHours = (w: Week) => 40 - 8 * w.off.filter((o, d) => isDayOff(o) && d < 5).length;
 
 /** Totals print "0.5", cells print ".5" (as in the handoff). */
 export const fmtTotal = (n: number) => String(n);

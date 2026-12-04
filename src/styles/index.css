@@ -21,3 +21,6 @@
   .no-scrollbar::-webkit-scrollbar { display: none; }
   .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* My time: the toast sits above the sticky note bar instead of covering it. */
+body:has([data-notebar]) [data-toast] { bottom: 76px; }

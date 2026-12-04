@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { cx } from "./tone";
 
-export type HourCellState = "empty" | "filled" | "note" | "sentback" | "approved" | "pto" | "holiday";
+export type HourCellState = "empty" | "filled" | "note" | "missing" | "sentback" | "approved" | "pto" | "holiday";
 
 /** Round to 0.25 steps: "2.3" becomes 2.25 (Bible §12). */
 export const toQuarter = (n: number) => Math.round(n * 4) / 4;
 export const fmtHours = (n: number | "" | undefined) => (n === "" || n === undefined || n === 0 ? "" : String(n).replace(/^0\./, "."));
 
 // 56 × 30 cell. Typing saves a draft on blur. Approved locks; PTO and holidays are labels (Bible §12).
-export function HourCell({ value, state = value ? "filled" : "empty", onChange, readOnly, width = 56 }: {
+export function HourCell({ value, state = value ? "filled" : "empty", onChange, readOnly, width = 56, label }: {
   value: number | "";
   state?: HourCellState;
+  /** Text on a day off ("Vacation", "Sick" …); defaults to PTO / Hol. */
+  label?: string;
   onChange?: (v: number | "") => void;
   readOnly?: boolean;
   width?: number;
@@ -20,7 +22,7 @@ export function HourCell({ value, state = value ? "filled" : "empty", onChange, 
   if (state === "pto" || state === "holiday") {
     return (
       <span style={{ width }} className="inline-flex h-[30px] items-center justify-center rounded-input bg-sunken text-label font-semibold tracking-normal text-slate">
-        {state === "pto" ? "PTO" : "Hol"}
+        {label ?? (state === "pto" ? "PTO" : "Hol")}
       </span>
     );
   }
@@ -28,7 +30,9 @@ export function HourCell({ value, state = value ? "filled" : "empty", onChange, 
   const base = cx(
     "h-[30px] rounded-input px-2 text-right font-semibold text-ink",
     state === "sentback" ? "border-[1.5px] border-danger bg-danger-bg text-danger" : state === "approved" ? "border border-transparent bg-sunken" : "border border-line bg-surface",
-    state === "note" && "shadow-[inset_-6px_6px_0_-3px_var(--usg-green)]",
+    // A note: a small green corner, top right. A General entry still needing one: wheat with an amber corner.
+    state === "note" && "bg-[linear-gradient(225deg,var(--usg-green)_7px,transparent_7px)]",
+    state === "missing" && "!border-[color:var(--wheat-border)] bg-[linear-gradient(225deg,var(--holder-customer-dot)_7px,var(--wheat-bg)_7px)]",
   );
   if (locked) {
     return <span style={{ width }} className={cx(base, "inline-flex items-center justify-end")}>{fmtHours(value)}</span>;

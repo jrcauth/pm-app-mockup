@@ -174,24 +174,27 @@ export const APPROVALS: ApprovalPerson[] = [
 
 export const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export interface TimeLine { task: string; sub: string; hours: (number | "" | "PTO" | "Hol")[]; oos?: boolean; note?: string; flagged?: boolean }
+export interface TimeLine {
+  task: string; sub: string; hours: (number | "" | "PTO" | "Hol")[]; oos?: boolean; note?: string; flagged?: boolean;
+  notes?: string[]; cls?: string; customer?: string; site?: string;
+}
 export interface TimeGroup { wo: string; title: string; status?: string; holder?: Holder; lines: TimeLine[] }
 
 /** This week for the engineer persona (Maya), week of Dec 1. Friday is PTO. */
 export const MY_WEEK: TimeGroup[] = [
   { wo: "E260412", title: "Ridgeline Energy — Pad 14", status: "Modeling", holder: "Urban", lines: [
-    { task: "Modeling", sub: "Equipment Model", hours: [4, 6, 2.5, "", "PTO", "", ""] },
+    { task: "Modeling", sub: "Equipment Model", hours: [4, 6, 2.5, "", "PTO", "", ""], notes: ["Compressor and cooler sources from the equipment list", "First run; NE receptors 3 dB over, trying barrier option B", ""] },
     { task: "Customer Communication", sub: "Information Request", oos: true, hours: [2, "", "", "", "PTO", "", ""] },
   ] },
   { wo: "E260398", title: "Mesa Midstream — CS-3", status: "Report Edits", holder: "Urban", lines: [
-    { task: "Report", sub: "Post QC Edits", hours: ["", 2, 3, "", "PTO", "", ""] },
+    { task: "Report", sub: "Post QC Edits", hours: ["", 2, 3, "", "PTO", "", ""], notes: ["", "QC comments 1–9; figure 3 legend", ""] },
   ] },
   { wo: "E260386", title: "Ridgeline Energy — Pad 11", status: "Cust: Prelim Approval", holder: "Customer", lines: [
     { task: "Customer Communication", sub: "Preliminary Results", hours: ["", 0.5, "", "", "PTO", "", ""] },
   ] },
   { wo: "General", title: "", lines: [
-    { task: "Queue Meeting", sub: "Engineering", hours: [0.5, 0.5, 0.5, "", "PTO", "", ""] },
-    { task: "Training Received", sub: "SoundPLAN", hours: [1.5, "", 2.5, "", "PTO", "", ""] },
+    { task: "Queue Meeting", sub: "", cls: "Engineering", hours: [0.5, 0.5, 0.5, "", "PTO", "", ""], notes: ["Morning call", "Morning call", ""] },
+    { task: "Training Received", sub: "SoundPLAN", cls: "Engineering", hours: [1.5, "", 2.5, "", "PTO", "", ""], notes: ["Module 3, barriers", "", "Module 4, terrain import"] },
   ] },
 ];
 

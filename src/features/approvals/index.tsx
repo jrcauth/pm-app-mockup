@@ -176,7 +176,7 @@ function Approvals() {
   // ----- right side -----
   const nothing = state === "Nothing logged" || b.total === 0;
   const holidays = week.off.filter((o) => o === "Hol").length;
-  const pto = week.off.filter((o) => o === "PTO").length;
+  const pto = week.off.filter((o) => o && o !== "Hol" && o !== "Remote").length;
   const offText = [holidays && `${holidays} company holiday${holidays > 1 ? "s" : ""}`, pto && `${pto} day${pto > 1 ? "s" : ""} PTO`].filter(Boolean).join(" · ") || "none";
 
   const neutral =

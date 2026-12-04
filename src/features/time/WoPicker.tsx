@@ -1,16 +1,80 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
 import { REVIEW_WEEK, WORK_ORDERS, customerSite, findWO, type WorkOrder } from "@/mock/data";
-import { Checkbox, StatusPill, TypeTag, cx } from "@/ui";
+import { Checkbox, TypeTag, cx } from "@/ui";
 import { taskKey, taskRows, type TaskRow } from "./tasks";
 
-// Add a work order to the week (D177, N61): find the WO, then its Task · Sub-task, and the row lands in the grid.
-// Three looks for review: "dialog" (search box in the middle of the page, two steps), "dropdown" (opens over the
-// search field on the page, two steps), "split" (work orders left, the highlighted one's tasks right).
+// Add a work order to the week (D177, D178): a search box in the middle of the page. Pick the WO, then the
+// sub-task; the row lands in the grid. The WO's status is not shown here (D178); the tasks that fit it still
+// come first, under "Suggested" (N3).
 
-export type PickerLook = "dialog" | "dropdown" | "split";
 export interface WoPick { wo: WorkOrder; task: string; sub: string; oos: boolean }
+
+/** The box both pickers sit in: scrim, white card near the top of the page. */
+export function PickerShell({ label, width = 640, onClose, children }: { label: string; width?: number; onClose: () => void; children: ReactNode }) {
+  return (
+    <div onMouseDown={onClose} className="fixed inset-0 z-40 flex justify-center bg-[color:var(--scrim)] pt-[10vh]">
+      <div
+        role="dialog"
+        aria-modal
+        aria-label={label}
+        onMouseDown={(e) => e.stopPropagation()}
+        style={{ width }}
+        className="flex max-h-[78vh] max-w-[94vw] flex-col self-start overflow-hidden rounded-card bg-surface shadow-dialog"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export function PickerSearch({ value, onChange, onKeyDown, placeholder, token, inputRef }: {
+  value: string;
+  onChange: (v: string) => void;
+  onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => void;
+  placeholder: string;
+  token?: ReactNode;
+  inputRef: React.RefObject<HTMLInputElement>;
+}) {
+  return (
+    <div className="flex h-12 flex-none items-center gap-2.5 border-b border-line px-4">
+      <Search size={16} strokeWidth={1.75} className="flex-none text-muted" />
+      {token}
+      <input
+        ref={inputRef}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
+      />
+      <kbd className="flex-none rounded-[4px] border border-line px-1.5 text-label font-normal tracking-normal text-muted">Esc</kbd>
+    </div>
+  );
+}
+
+export function Token({ children, onRemove }: { children: ReactNode; onRemove?: () => void }) {
+  return (
+    <span className="flex max-w-[60%] flex-none items-center gap-1.5 rounded-full bg-selected py-0.5 pl-2 pr-1 text-small">
+      {children}
+      {onRemove && (
+        <button type="button" aria-label="Back" onClick={onRemove} className="flex h-4 w-4 flex-none items-center justify-center rounded-full text-muted hover:bg-mist hover:text-ink">
+          <X size={12} strokeWidth={2} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+export const PickerHeading = ({ children }: { children: ReactNode }) => <div className="label-caps px-4 pb-1 pt-2.5">{children}</div>;
+
+/** Main name first, the parent Task muted after it: "Base Model  Modeling". Not nested under the Task. */
+export const TaskName = ({ task, sub }: { task: string; sub: string }) => (
+  <span className="flex min-w-0 items-baseline gap-2">
+    <span className="ellipsis text-ink">{sub || task}</span>
+    {sub && <span className="ellipsis flex-none text-small text-muted">{task}</span>}
+  </span>
+);
 
 interface Section { title: string; items: WorkOrder[] }
 
@@ -20,14 +84,9 @@ function woSections(q: string, me: string): Section[] {
   const open = WORK_ORDERS.filter((w) => w.status !== "Delivered");
   if (s) {
     const words = s.split(/\s+/);
-    const hit = (w: WorkOrder) => {
-      const hay = `${w.wo} ${w.customer} ${w.site} ${w.type}`.toLowerCase();
-      return words.every((x) => hay.includes(x));
-    };
+    const hit = (w: WorkOrder) => words.every((x) => `${w.wo} ${w.customer} ${w.site} ${w.type}`.toLowerCase().includes(x));
     const mine = (w: WorkOrder) => Number(w.eng === me || w.qc === me);
-    const all = WORK_ORDERS.filter(hit).sort(
-      (a, b) => Number(a.status === "Delivered") - Number(b.status === "Delivered") || mine(b) - mine(a),
-    );
+    const all = WORK_ORDERS.filter(hit).sort((a, b) => Number(a.status === "Delivered") - Number(b.status === "Delivered") || mine(b) - mine(a));
     return all.length ? [{ title: `${all.length} match${all.length === 1 ? "" : "es"}`, items: all.slice(0, 40) }] : [];
   }
   const move = open.filter((w) => w.eng === me && w.holder === "Urban");
@@ -42,19 +101,15 @@ function woSections(q: string, me: string): Section[] {
   return out.length ? out : [{ title: "Open work orders", items: open }];
 }
 
-export function WoPicker({ open, look, me, sheet, start, query, anchor, onPick, onClose }: {
+export function WoPicker({ open, me, sheet, start, query, onPick, onClose }: {
   open: boolean;
-  look: PickerLook;
   /** Initials of the person logging. */
   me: string;
   /** Task keys already on this week's sheet, per WO. */
   sheet: Record<string, Set<string>>;
-  /** Open straight on this WO's tasks ("+ Task" under a WO). */
+  /** Open straight on this WO's tasks ("+ Task" under a WO, or N63's "log it there"). */
   start?: WorkOrder | null;
-  /** Text typed before the picker opened. */
   query?: string;
-  /** Where the drop-down opens (dropdown look only). */
-  anchor?: DOMRect | null;
   onPick: (p: WoPick) => void;
   onClose: () => void;
 }) {
@@ -65,8 +120,6 @@ export function WoPicker({ open, look, me, sheet, start, query, anchor, onPick, 
   const [ti, setTi] = useState(0);
   const [oos, setOos] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
-  const split = look === "split";
 
   useEffect(() => {
     if (!open) return;
@@ -79,84 +132,33 @@ export function WoPicker({ open, look, me, sheet, start, query, anchor, onPick, 
     setTimeout(() => input.current?.focus(), 0);
   }, [open, start, query]);
 
-  // The drop-down has no scrim: a click outside closes it.
-  useEffect(() => {
-    if (!open || look !== "dropdown") return;
-    const down = (e: MouseEvent) => { if (!panel.current?.contains(e.target as Node)) onClose(); };
-    document.addEventListener("mousedown", down);
-    return () => document.removeEventListener("mousedown", down);
-  }, [open, look, onClose]);
-
   const sections = useMemo(() => woSections(q, me), [q, me]);
   const hits = sections.flatMap((s) => s.items);
-
-  // In two steps the task list belongs to the chosen WO; in two panes it follows the highlighted one.
-  const inTask = !!chosen;
-  const cur = split ? chosen ?? hits[i] ?? null : chosen;
-  const on = cur ? sheet[cur.wo] : undefined;
+  const on = chosen ? sheet[chosen.wo] : undefined;
   const rows = useMemo(() => {
-    if (!cur) return [];
-    const s = split ? "" : tq.trim().toLowerCase();
-    return taskRows(cur.type, cur.status).filter((r) => !s || `${r.task} ${r.sub}`.toLowerCase().includes(s));
-  }, [cur, tq, split]);
+    if (!chosen) return [];
+    const s = tq.trim().toLowerCase();
+    return taskRows(chosen.type, chosen.status).filter((r) => !s || `${r.task} ${r.sub}`.toLowerCase().includes(s));
+  }, [chosen, tq]);
   const pickable = rows.filter((r) => !on?.has(taskKey(r.task, r.sub)));
 
   if (!open) return null;
 
-  const choose = (w: WorkOrder | undefined) => {
-    if (!w) return;
-    setChosen(w);
-    setTq("");
-    setTi(0);
-  };
+  const choose = (w: WorkOrder | undefined) => { if (w) { setChosen(w); setTq(""); setTi(0); } };
   const back = () => { setChosen(null); setTimeout(() => input.current?.focus(), 0); };
   const pick = (r: TaskRow | undefined) => {
-    if (!r || !cur || on?.has(taskKey(r.task, r.sub))) return;
-    onPick({ wo: cur, task: r.task, sub: r.sub, oos });
+    if (r && chosen && !on?.has(taskKey(r.task, r.sub))) onPick({ wo: chosen, task: r.task, sub: r.sub, oos });
   };
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
-    const atEnd = e.currentTarget.selectionStart === e.currentTarget.value.length;
-    const n = inTask ? pickable.length : hits.length;
-    const step = (d: number) => (inTask ? setTi((x) => Math.max(0, Math.min(x + d, n - 1))) : setI((x) => Math.max(0, Math.min(x + d, n - 1))));
+    const n = chosen ? pickable.length : hits.length;
+    const step = (d: number) => (chosen ? setTi((x) => Math.max(0, Math.min(x + d, n - 1))) : setI((x) => Math.max(0, Math.min(x + d, n - 1))));
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); step(1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); step(-1); }
-    else if (e.key === "Enter") { e.preventDefault(); if (inTask) pick(pickable[ti]); else choose(hits[i]); }
-    else if (split && e.key === "ArrowRight" && !inTask && atEnd) { e.preventDefault(); choose(hits[i]); }
-    else if (split && e.key === "ArrowLeft" && inTask) { e.preventDefault(); back(); }
-    else if (!split && e.key === "Backspace" && inTask && !tq && !start) { e.preventDefault(); back(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (chosen) pick(pickable[ti]); else choose(hits[i]); }
+    else if (e.key === "Backspace" && chosen && !tq && !start) { e.preventDefault(); back(); }
   };
-
-  // ---------- pieces ----------
-  const searchRow = (
-    <div className={cx("flex flex-none items-center gap-2.5 border-b border-line px-4", look === "dropdown" ? "h-10" : "h-12")}>
-      <Search size={16} strokeWidth={1.75} className="flex-none text-muted" />
-      {inTask && !split && (
-        <span className="flex flex-none items-center gap-1.5 rounded-full bg-selected py-0.5 pl-1.5 pr-1 text-small">
-          <TypeTag type={chosen!.type} />
-          <b className="text-ink">{chosen!.wo}</b>
-          {!start && (
-            <button type="button" aria-label="Pick another work order" onClick={back} className="flex h-4 w-4 items-center justify-center rounded-full text-muted hover:bg-mist hover:text-ink">
-              <X size={12} strokeWidth={2} />
-            </button>
-          )}
-        </span>
-      )}
-      <input
-        ref={input}
-        value={inTask && !split ? tq : q}
-        onChange={(e) => {
-          if (inTask && !split) { setTq(e.target.value); setTi(0); }
-          else { setQ(e.target.value); setI(0); setChosen(null); }
-        }}
-        onKeyDown={onKey}
-        placeholder={inTask && !split ? "Pick the task, or type to filter" : "Search WO#, customer or site"}
-        className="h-full min-w-0 flex-1 bg-transparent text-[15px] text-ink placeholder:text-muted focus:outline-none"
-      />
-      <kbd className="flex-none rounded-[4px] border border-line px-1.5 text-label font-normal tracking-normal text-muted">Esc</kbd>
-    </div>
-  );
 
   let n = -1;
   const woList = (
@@ -168,28 +170,23 @@ export function WoPicker({ open, look, me, sheet, start, query, anchor, onPick, 
       )}
       {sections.map((sec) => (
         <div key={sec.title}>
-          <div className="label-caps px-4 pb-1 pt-2.5">{sec.title}</div>
+          <PickerHeading>{sec.title}</PickerHeading>
           {sec.items.map((w) => {
             n += 1;
             const k = n;
-            const active = split ? (chosen ? chosen.wo === w.wo : k === i) : k === i;
             return (
               <button
                 key={w.wo}
                 type="button"
-                onMouseEnter={() => { if (!chosen || !split) setI(k); }}
-                onClick={() => (split ? (chosen?.wo === w.wo ? back() : choose(w)) : choose(w))}
-                className={cx(
-                  "flex w-full items-center gap-2.5 px-4 py-2 text-left",
-                  active && (split && chosen ? "bg-selected shadow-[inset_3px_0_0_var(--usg-green)]" : "bg-mist"),
-                )}
+                onMouseEnter={() => setI(k)}
+                onClick={() => choose(w)}
+                className={cx("flex w-full items-center gap-2.5 px-4 py-2 text-left", k === i && "bg-mist")}
               >
                 <TypeTag type={w.type} />
                 <b className="flex-none text-ink">{w.wo}</b>
                 <span className="ellipsis min-w-0 flex-1 text-muted">{customerSite(w)}</span>
                 {w.eng !== me && w.qc === me && <span className="flex-none text-small text-muted">QC</span>}
                 {sheet[w.wo] && <span className="flex-none text-small font-semibold text-brand">on your week</span>}
-                {!split && <StatusPill status={w.status} holder={w.holder} />}
               </button>
             );
           })}
@@ -198,40 +195,30 @@ export function WoPicker({ open, look, me, sheet, start, query, anchor, onPick, 
     </div>
   );
 
-  let lastTask = "";
   let p = -1;
-  const taskList = cur && (
+  let lastFit: boolean | null = null;
+  const taskList = (
     <div className="min-h-0 flex-1 overflow-auto pb-1.5">
       {!rows.length && <div className="px-4 py-6 text-center text-muted">No task matches “{tq}”.</div>}
       {rows.map((r) => {
-        const head = r.task !== lastTask;
-        lastTask = r.task;
+        const head = r.fit !== lastFit && !tq ? (r.fit ? "Suggested" : "All tasks") : "";
+        lastFit = r.fit;
         const taken = !!on?.has(taskKey(r.task, r.sub));
         if (!taken) p += 1;
         const k = p;
-        const active = inTask && !taken && k === ti;
+        const active = !taken && k === ti;
         return (
           <div key={taskKey(r.task, r.sub)}>
-            {head && (
-              <div className="flex items-center gap-2 px-4 pb-1 pt-2.5">
-                <span className="label-caps">{r.task}</span>
-                {r.fit && <span className="text-small font-semibold text-brand">fits “{cur.status}”</span>}
-              </div>
-            )}
+            {head && <PickerHeading>{head}</PickerHeading>}
             <button
               type="button"
               disabled={taken}
-              onMouseEnter={() => { if (!taken && inTask) setTi(k); }}
+              onMouseEnter={() => { if (!taken) setTi(k); }}
               onClick={() => pick(r)}
-              className={cx(
-                "flex w-full items-center gap-2 py-1.5 pl-7 pr-4 text-left",
-                taken ? "cursor-default text-muted" : "text-ink",
-                active && "bg-mist",
-                !taken && !active && "hover:bg-mist",
-              )}
+              className={cx("flex w-full items-center gap-2 px-4 py-1.5 text-left", taken && "cursor-default opacity-60", active && "bg-mist")}
             >
-              <span className="flex-1">{r.sub}</span>
-              {taken && <span className="text-small">✓ on your week</span>}
+              <span className="min-w-0 flex-1"><TaskName task={r.task} sub={r.sub} /></span>
+              {taken && <span className="text-small text-muted">✓ on your week</span>}
               {active && <span className="text-small text-muted">Enter to add</span>}
             </button>
           </div>
@@ -240,92 +227,29 @@ export function WoPicker({ open, look, me, sheet, start, query, anchor, onPick, 
     </div>
   );
 
-  const woHeader = (w: WorkOrder) => (
-    <div className="flex flex-none flex-col gap-1.5 border-b border-line bg-canvas px-4 py-2.5">
-      <div className="flex items-center gap-2">
-        <TypeTag type={w.type} />
-        <b className="text-ink">{w.wo}</b>
-        <span className="ellipsis min-w-0 flex-1 text-muted">{customerSite(w)}</span>
+  return (
+    <PickerShell label="Add a work order" onClose={onClose}>
+      <PickerSearch
+        inputRef={input}
+        value={chosen ? tq : q}
+        onChange={(v) => { if (chosen) { setTq(v); setTi(0); } else { setQ(v); setI(0); } }}
+        onKeyDown={onKey}
+        placeholder={chosen ? "Pick the task, or type to filter" : "Search WO#, customer or site"}
+        token={chosen && (
+          <Token onRemove={start ? undefined : back}>
+            <TypeTag type={chosen.type} />
+            <b className="flex-none text-ink">{chosen.wo}</b>
+            <span className="ellipsis text-muted">{customerSite(chosen)}</span>
+          </Token>
+        )}
+      />
+      {chosen ? taskList : woList}
+      <div className="flex flex-none items-center gap-4 border-t border-line bg-canvas px-4 py-2 text-small text-muted">
+        {chosen && <Checkbox checked={oos} onChange={setOos} label={<span className="text-ink">Out of scope</span>} />}
+        <span className="ml-auto">
+          {chosen ? `↑↓ move · Enter adds the row${start ? "" : " · Backspace back"}` : "↑↓ move · Enter picks the work order · Esc close"}
+        </span>
       </div>
-      <div className="flex items-center gap-2">
-        <StatusPill status={w.status} holder={w.holder} />
-        <span className="text-small text-muted">Tasks that fit the status are first</span>
-      </div>
-    </div>
-  );
-
-  const footer = (
-    <div className="flex flex-none items-center gap-4 border-t border-line bg-canvas px-4 py-2 text-small text-muted">
-      {(inTask || split) && <Checkbox checked={oos} onChange={setOos} label={<span className="text-ink">Out of scope</span>} />}
-      <span className="ml-auto">
-        {split
-          ? inTask ? "↑↓ move · Enter adds the row · ← back to work orders" : "↑↓ move · → or click to pick a task · Esc close"
-          : inTask ? `↑↓ move · Enter adds the row${start ? "" : " · Backspace back"}` : "↑↓ move · Enter picks the work order · Esc close"}
-      </span>
-    </div>
-  );
-
-  // ---------- the three looks ----------
-  if (look === "dropdown") {
-    const top = Math.max(8, Math.min(anchor?.top ?? 120, window.innerHeight - 488));
-    const left = Math.max(8, Math.min(anchor?.left ?? 24, window.innerWidth - 668));
-    return createPortal(
-      <div
-        ref={panel}
-        role="dialog"
-        aria-label="Add a work order"
-        style={{ position: "fixed", top, left, width: 660 }}
-        className="z-40 flex max-h-[480px] flex-col overflow-hidden rounded-card border-[1.5px] border-brand bg-surface shadow-dialog"
-      >
-        {searchRow}
-        {inTask && woHeader(chosen!)}
-        {inTask ? taskList : woList}
-        {footer}
-      </div>,
-      document.body,
-    );
-  }
-
-  const shell = (children: ReactNode, width: number, height?: number) => (
-    <div onMouseDown={onClose} className="fixed inset-0 z-40 flex justify-center bg-[color:var(--scrim)] pt-[10vh]">
-      <div
-        role="dialog"
-        aria-modal
-        aria-label="Add a work order"
-        onMouseDown={(e) => e.stopPropagation()}
-        style={{ width, height }}
-        className="flex max-h-[78vh] max-w-[94vw] flex-col self-start overflow-hidden rounded-card bg-surface shadow-dialog"
-      >
-        {children}
-      </div>
-    </div>
-  );
-
-  if (split) {
-    return shell(
-      <>
-        <div className="flex flex-none items-center justify-between px-4 pt-3.5 text-[17px] font-bold text-ink">Add a work order to your week</div>
-        {searchRow}
-        <div className="flex min-h-0 flex-1">
-          <div className="flex w-[400px] flex-none flex-col border-r border-line">{woList}</div>
-          <div className="flex min-w-0 flex-1 flex-col">
-            {cur ? <>{woHeader(cur)}{taskList}</> : <div className="px-4 py-6 text-center text-muted">Pick a work order on the left.</div>}
-          </div>
-        </div>
-        {footer}
-      </>,
-      900,
-      580,
-    );
-  }
-
-  return shell(
-    <>
-      {searchRow}
-      {inTask && woHeader(chosen!)}
-      {inTask ? taskList : woList}
-      {footer}
-    </>,
-    640,
+    </PickerShell>
   );
 }

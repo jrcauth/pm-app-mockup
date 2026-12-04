@@ -80,14 +80,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastCtx.Provider value={{ show }}>
       {children}
       {toast && (
-        <div className="fixed bottom-5 left-5 z-30 flex items-center gap-3.5 rounded-card bg-ink px-3.5 py-2.5 text-white shadow-popover">
+        <div data-toast className="fixed bottom-5 left-5 z-30 flex items-center gap-3.5 rounded-card bg-ink px-3.5 py-2.5 text-white shadow-popover">
           <span>{toast.text}</span>
-          <button
-            onClick={() => { toast.onUndo?.(); setToast(null); }}
-            className="font-bold text-signal"
-          >
-            Undo
-          </button>
+          {toast.onUndo && (
+            <button
+              onClick={() => { toast.onUndo?.(); setToast(null); }}
+              className="font-bold text-signal"
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
     </ToastCtx.Provider>
