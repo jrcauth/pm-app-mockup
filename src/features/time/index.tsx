@@ -12,7 +12,7 @@ import { FloatingMenu } from "./FloatingMenu";
 import { WoPicker, type WoPick } from "./WoPicker";
 import { GeneralPicker, type GeneralPick } from "./GeneralPicker";
 import { TimeOffDialog } from "./TimeOffDialog";
-import { NotePopover, type EntryInfo } from "./NoteEditors";
+import { EntryDialog, type EntryInfo } from "./NoteEditors";
 import { GENERAL_CLASSES, taskKey } from "./tasks";
 import {
   blankHours, buckets, dayHeads, fromMock, insertGroup, isDayOff, isGeneral, newLineId, noDaysOff, weekRange,
@@ -54,8 +54,8 @@ const kbd = "rounded-[4px] border border-line px-1.5 text-label font-normal trac
 interface WoPickerState { start?: WorkOrder | null; query?: string }
 interface Sel { id: string; d: number }
 
-/** The entry whose note pop-up is open (D186). */
-interface Editing { id: string; d: number; prev: Hours; fresh: boolean; key?: string }
+/** The entry whose box is open (D189), and a key typed on the cell to start it. */
+interface Editing { id: string; d: number; key?: string }
 
 function MyTime() {
   const persona = usePersona();
@@ -106,13 +106,13 @@ function MyTime() {
   }, [canAddWO]);
 
   const focusCell = (id: string, d: number) => {
-    const el = document.querySelector<HTMLInputElement>(`[data-line="${id}"] [data-cell$="-${d}"] input`);
-    if (el) { el.focus(); el.select(); }
+    document.querySelector<HTMLButtonElement>(`[data-line="${id}"] [data-cell$="-${d}"] button`)?.focus();
   };
-  // A new row puts the cursor in today's cell (or Monday on another week).
+  // A new row opens the entry box on today (or Monday on another week), unless that day is off.
   useEffect(() => {
     if (!focusLine) return;
-    focusCell(focusLine, todayIdx);
+    if (isDayOff(week.off[todayIdx])) focusCell(focusLine, todayIdx);
+    else setEditing({ id: focusLine, d: todayIdx });
     setFocusLine(null);
   }, [focusLine, week]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -230,19 +230,8 @@ function MyTime() {
     };
     return { info, cell: { ...pos, d } as Cell, title: isGeneral(g) ? "General" : `${g.wo} · ${g.title}`, line: l };
   };
-  /** Open an entry's note pop-up (double-click, or a letter typed in the cell). */
-  const openNote = (c: Cell, key?: string) => {
-    const l = week.groups[c.gi].lines[c.li];
-    setEditing({ id: l.id, d: c.d, prev: l.hours[c.d], fresh: false, key });
-  };
-  /** Hours typed in a cell. Clearing the hours clears the note; new hours with no note open the pop-up. */
-  const onCellTyped = (gi: number, li: number, d: number, v: Hours) => {
-    const l = week.groups[gi].lines[li];
-    const prevH = l.hours[d];
-    onCell(gi, li, d, v);
-    if (v === "") { if (l.notes?.[d]) setNote({ gi, li, d }, ""); return; }
-    if (v !== prevH && !l.notes?.[d]?.trim()) setEditing({ id: l.id, d, prev: prevH, fresh: true });
-  };
+  /** Open an entry's box (click the cell, or type a number or letter in it). */
+  const openNote = (c: Cell, key?: string) => setEditing({ id: week.groups[c.gi].lines[c.li].id, d: c.d, key });
 
   const missing: Sel[] = [];
   week.groups.forEach((g) => g.lines.forEach((l) => l.hours.forEach((_, d) => { if (needsNote(g, l, d) && !isDayOff(week.off[d])) missing.push({ id: l.id, d }); })));
@@ -342,22 +331,24 @@ function MyTime() {
   };
   const closeTo = (id: string, d: number) => { setEditing(null); setTimeout(() => focusCell(id, d), 0); };
   const editors = ed && editing && (
-    <NotePopover
-      key={`${editing.id}-${editing.d}`}
-      cellSelector={`[data-line="${editing.id}"] [data-cell$="-${editing.d}"]`}
+    <EntryDialog
+      open
       info={ed.info}
-      onHours={(h) => onCell(ed.cell.gi, ed.cell.li, ed.cell.d, h)}
-      initial={editing.key ? `${ed.info.note ? `${ed.info.note} ` : ""}${editing.key}` : ed.info.note}
-      onSave={(t) => { setNote(ed.cell, t); const n = nextDay(editing.d, 1); closeTo(editing.id, n >= 0 ? n : editing.d); }}
-      onCancel={() => {
-        // A General entry can't keep hours without a note: Esc on fresh hours takes them back off.
-        if (editing.fresh && ed.info.required) onCell(ed.cell.gi, ed.cell.li, ed.cell.d, editing.prev);
-        closeTo(editing.id, editing.d);
+      title={ed.title}
+      startKey={editing.key}
+      canPrev={nextDay(editing.d, -1) >= 0}
+      canNext={nextDay(editing.d, 1) >= 0}
+      onSave={(h, note, step) => {
+        onCell(ed.cell.gi, ed.cell.li, ed.cell.d, h);
+        setNote(ed.cell, h === "" ? "" : note);
+        if (step) setEditing({ id: editing.id, d: nextDay(editing.d, step) });
+        else closeTo(editing.id, editing.d);
       }}
+      onClose={() => closeTo(editing.id, editing.d)}
     />
   );
 
-  const hint = "Type hours and a note box opens beside the cell, with − and + to adjust the hours by a quarter. Enter saves the note, or skips it on WO time. Double-click a cell, or type words in it, to change its note.";
+  const hint = "Click a cell, or type a number in it, to open the entry: hours with − / + and quick buttons, and the note. ‹ › in the box move to the next day.";
 
   return (
     <Page>
@@ -386,12 +377,10 @@ function MyTime() {
           today={offset === 0 ? 2 : -1}
           readOnly={!editable}
           groupHint={(g) => (isGeneral(g) ? "Only for work with no work order · a note is required" : null)}
-          onCell={onCellTyped}
           addTask={editable ? addTask : undefined}
           lineActions={(_, gi, li) => lineMenu(gi, li)}
           footer={footer}
-          onNoteKey={(c, key) => openNote(c, key)}
-          onCellOpen={(c) => openNote(c)}
+          onCellOpen={(c, key) => openNote(c, key)}
           onOffClick={(d) => setOffDlg({ day: d })}
         />
         <div className="pb-4 text-small text-muted">
@@ -442,7 +431,7 @@ function MyTimeScreen() {
   return <MyTime key={p.key} />;
 }
 
-// One layout: the note pop-up (D186). Options B (entry box) and C (note under the row) were dropped.
+// One layout: the entry box (D189, replacing D186's note pop-up).
 export const timeOptions: ScreenOption[] = [
-  { id: "A", label: "Note pop-up", note: "Type hours and a small note box pops up beside the cell, with − / + on the hours; Enter skips the note on WO time", Component: MyTimeScreen },
+  { id: "A", label: "Entry box", note: "Click a cell: a box with the hours (− / + and quick buttons) and the note; ‹ › for the next day", Component: MyTimeScreen },
 ];
