@@ -3,12 +3,12 @@ import type { Holder } from "@/ui";
 import { DAYS, type TimeGroup } from "@/mock/data";
 
 export type Hours = number | "";
-/** Time off types: the old tracker's, plus Remote (Q36). "Hol" is a company holiday, set by the super user. */
-export const OFF_TYPES = ["Vacation", "Sick", "Personal", "Holiday", "Remote", "Other"] as const;
+/** Time off types: the old tracker's; no Remote (D188). "Hol" is a company holiday, set by the super user. */
+export const OFF_TYPES = ["Vacation", "Sick", "Personal", "Holiday", "Other"] as const;
 export type OffType = (typeof OFF_TYPES)[number];
 export type DayOff = "" | "Hol" | OffType;
-/** A day off takes the day's hours away. Remote marks where you worked; you still log hours. */
-export const isDayOff = (o: DayOff) => o !== "" && o !== "Remote";
+/** A day off takes the day's hours away. */
+export const isDayOff = (o: DayOff) => o !== "";
 export const offLabel = (o: DayOff) => (o === "Hol" ? "Holiday" : o);
 
 export interface WeekLine {

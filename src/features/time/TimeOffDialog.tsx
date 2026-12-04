@@ -36,7 +36,7 @@ export function TimeOffDialog({ open, heads, off, offNotes, day, onSave, onRemov
       onClose={onClose}
       width={520}
       title={existing ? `Time off · ${heads[day!]}` : "Add time off"}
-      subtitle={<span className="text-small text-muted">A whole day with no hours. Remote marks a day you worked remotely; you still log your hours.</span>}
+      subtitle={<span className="text-small text-muted">A whole day with no hours.</span>}
       footer={
         <>
           {existing && <Button variant="danger" className="mr-auto" onClick={() => onRemove(day!)}>Remove</Button>}

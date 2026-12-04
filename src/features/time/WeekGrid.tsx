@@ -197,7 +197,7 @@ export function WeekGrid({
             <div style={grid} className="grid h-[34px] items-center gap-1.5 border-b border-l-[3px] border-b-line-row border-l-slate bg-sunken px-3.5 text-ink">
               <div style={{ gridColumn: `span ${label + 7}` }} className="flex items-center gap-2.5">
                 <b>Time off</b>
-                <span className="text-small text-muted">A whole day, no hours · Remote marks where you worked and keeps your hours</span>
+                <span className="text-small text-muted">A whole day, no hours</span>
               </div>
             </div>
             <div style={grid} className="grid min-h-[38px] items-center gap-1.5 border-b border-line py-[3px] pl-7 pr-3.5 text-ink">
