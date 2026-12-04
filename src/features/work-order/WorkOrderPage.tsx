@@ -5,16 +5,17 @@ import { useActions } from "@/app/actions";
 import { usePersona } from "@/app/mockup";
 import { Page } from "@/app/Shell";
 import {
-  Button, EmptyState, Flag, MetaPair, NextStepButton, SideTabs, TextArea, TimesheetPill, TypeTag, cx, holderTone, useToast, type TabItem,
+  Button, EmptyState, Flag, NextStepButton, SideTabs, TextArea, TimesheetPill, TypeTag, cx, holderTone, useToast, type TabItem,
 } from "@/ui";
 import {
-  ambientFor, billingCommentFor, changeLogFor, hoursByTask, invoicesFor, milestonesFor, missingFor, scopeFor, summaryFor, timeFor,
+  ambientFor, billingCommentFor, changeLogFor, hoursByTask, invoicesFor, milestonesFor, timeFor,
   type Invoice, type Milestone,
 } from "./data";
 import { NotesFeed } from "./NotesFeed";
 import { CancelWODialog, StatusPicker } from "./StatusPicker";
 import { useWorkOrder, type RankedWO } from "./store";
-import { woMeta } from "./WOPeek";
+import { HoldMenu, InlineField, useCan, WOFacts } from "./Editors";
+import { FIELDS, fieldValue, isLocked, neededBy, showsOn, useFieldEdits, type FieldDef } from "./fields";
 
 type TabKey = "details" | "milestones" | "time" | "billing" | "log";
 const TAB_KEYS: TabKey[] = ["details", "milestones", "time", "billing", "log"];
@@ -76,21 +77,30 @@ function WOHeader({ w, back }: { w: RankedWO; back: { label: string; to: string 
   const { moveNext } = useActions();
   const toast = useToast();
   const [cancelling, setCancelling] = useState(false);
+  const can = useCan();
+  const e = useFieldEdits();
   const held = w.flag === "hold";
+  const locked = isLocked(w);
   const canRevise = w.status === "Delivered" || w.status === "Closed";
+  const missing = FIELDS.filter((f) => showsOn(f, w) && neededBy(w, f.key) && !fieldValue(w, f.key, e));
   return (
     <div className="flex flex-col gap-3 border-b border-line bg-surface px-6 py-3.5">
+      {locked && (
+        <div className="-mx-6 -mt-3.5 mb-0.5 border-b border-line bg-sunken px-6 py-1.5 text-small text-muted">
+          This WO is {w.status.toLowerCase()}. It is read-only, apart from comments{w.status === "Closed" ? " and billing" : ""}. Reopen it to change anything else.
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2.5">
         <Link to={back.to} className="text-small font-semibold">← {back.label}</Link>
         <span className="text-page text-ink">{w.wo}</span>
         <TypeTag type={w.type} />
         <span className="text-[17px] font-semibold text-ink">{w.customer} — {w.site}</span>
         {w.link && <Flag kind="linked">{w.link}</Flag>}
-        {missingFor(w).map((m) => <Flag key={m.field} kind="missing">MISSING · {m.field.toLowerCase()}</Flag>)}
+        {missing.map((f) => <Flag key={f.key} kind="missing">MISSING · {f.label.toLowerCase()}</Flag>)}
         {held && <Flag kind="hold">ON HOLD</Flag>}
         {w.flag === "rev" && <Flag kind="rev">REV 2</Flag>}
         <div className="flex-1" />
-        <Button size="sm" onClick={() => toast.show(held ? `Took ${w.wo} off hold` : `Put ${w.wo} on hold`)}>{held ? "Take off hold" : "Put on hold"}</Button>
+        {can.fields && !locked && <HoldMenu w={w} trigger={(t) => <Button size="sm" onClick={t}>{held ? "Take off hold" : "Put on hold"}</Button>} />}
         <Button
           size="sm"
           disabled={!canRevise}
@@ -106,7 +116,7 @@ function WOHeader({ w, back }: { w: RankedWO; back: { label: string; to: string 
           <StatusPicker w={w} />
           {w.next && !held && <NextStepButton primary label={w.next} onClick={() => moveNext(w)} />}
         </div>
-        {woMeta(w).map((m) => <MetaPair key={m.k} k={m.k} v={m.v} tone={m.danger ? "danger" : undefined} />)}
+        <WOFacts w={w} />
       </div>
       <CancelWODialog w={cancelling ? w : null} onClose={() => setCancelling(false)} />
     </div>
@@ -130,8 +140,6 @@ const capsLabel = "text-label uppercase tracking-[.06em] text-muted";
 
 function DetailsTab({ w, onOpenWO }: { w: RankedWO; onOpenWO: (id: string) => void }) {
   const toast = useToast();
-  const [filled, setFilled] = useState<Record<string, string>>({});
-  const [editing, setEditing] = useState<string | null>(null);
   const [recorded, setRecorded] = useState<Record<string, string>>({});
   const ms = milestonesFor(w);
   const info = ["Prelim info received", "Information complete"].map((n) => ms.find((m) => m.name === n)).filter((m): m is Milestone => !!m);
@@ -144,34 +152,18 @@ function DetailsTab({ w, onOpenWO }: { w: RankedWO; onOpenWO: (id: string) => vo
 
   return (
     <div className="grid items-start gap-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))" }}>
-      <DetailCard title="Summary" className="gap-0.5">
-        {summaryFor(w).map((f) => (
-          <div key={f.k} className="grid grid-cols-[130px_minmax(0,1fr)] items-baseline border-b border-sunken py-[5px]">
-            <span className={capsLabel}>{f.k}</span>
-            {f.needed && !filled[f.k] ? (
-              editing === f.k ? (
-                <input
-                  autoFocus
-                  placeholder={f.k}
-                  onBlur={() => setEditing(null)}
-                  onKeyDown={(e) => {
-                    const v = (e.target as HTMLInputElement).value.trim();
-                    if (e.key === "Enter" && v) { setFilled({ ...filled, [f.k]: v }); setEditing(null); toast.show(`Saved ${f.k.toLowerCase()} on ${w.wo}`); }
-                    if (e.key === "Escape") setEditing(null);
-                  }}
-                  className="h-7 rounded-input border border-line-strong px-2 text-body text-ink focus:border-[1.5px] focus:border-brand focus:outline-none"
-                />
-              ) : (
-                <button onClick={() => setEditing(f.k)} className="text-left italic text-[color:var(--holder-customer-fg)] hover:underline">{f.v}</button>
-              )
-            ) : (
-              <span className="text-ink">{filled[f.k] ?? f.v}</span>
-            )}
-          </div>
-        ))}
-        <span className={cx(capsLabel, "mt-2")}>Scope</span>
-        <span className="leading-normal text-ink">{scopeFor(w)}</span>
-      </DetailCard>
+      <div className="flex flex-col gap-4">
+        <DetailCard title="Summary" className="gap-0.5">
+          {FIELDS.filter((f) => f.group === "Job" && f.key !== "scope").map((f) => <FieldRow key={f.key} w={w} f={f} />)}
+          <span className={cx(capsLabel, "mt-2")}>Scope</span>
+          <FieldRow w={w} f={FIELDS.find((f) => f.key === "scope")!} bare />
+        </DetailCard>
+        {FIELDS.some((f) => f.group === "Field work" && showsOn(f, w)) && (
+          <DetailCard title="Field work" className="gap-0.5">
+            {FIELDS.filter((f) => f.group === "Field work" && showsOn(f, w)).map((f) => <FieldRow key={f.key} w={w} f={f} />)}
+          </DetailCard>
+        )}
+      </div>
 
       <div className="flex flex-col gap-4">
         <DetailCard title="Information + ambient" className="gap-2">
@@ -242,6 +234,26 @@ function DetailsTab({ w, onOpenWO }: { w: RankedWO; onOpenWO: (id: string) => vo
           <NotesFeed w={w} />
         </DetailCard>
       </div>
+    </div>
+  );
+}
+
+/** One field on the Details tab: label, then the value, edited in place where the rules allow (D178, D179). */
+function FieldRow({ w, f, bare }: { w: RankedWO; f: FieldDef; bare?: boolean }) {
+  const can = useCan();
+  const e = useFieldEdits();
+  const value = fieldValue(w, f.key, e);
+  const readOnly =
+    isLocked(w) ? `This WO is ${w.status.toLowerCase()}. Reopen it to change this.`
+    : !can.fields ? "Engineers and managers edit this"
+    : f.key === "type" && w.status !== "Request Received" ? "Set at Request Received. To change the type now, cancel this WO and create a new one."
+    : false;
+  const field = <InlineField w={w} k={f.key} value={value} readOnly={readOnly} lock={can.fields} needed={can.fields ? neededBy(w, f.key) : undefined} />;
+  if (bare) return <div className="leading-normal">{field}</div>;
+  return (
+    <div className="grid grid-cols-[150px_minmax(0,1fr)] items-baseline border-b border-sunken py-[5px]">
+      <span className={capsLabel}>{f.label}</span>
+      {field}
     </div>
   );
 }
@@ -336,6 +348,7 @@ type InvRow = Invoice & { draft?: boolean };
 
 function BillingTab({ w, initial }: { w: RankedWO; initial: Invoice[] }) {
   const me = usePersona();
+  const can = useCan();
   const toast = useToast();
   const [rows, setRows] = useState<InvRow[]>(initial);
   const [comment, setComment] = useState(billingCommentFor(w));
@@ -347,17 +360,19 @@ function BillingTab({ w, initial }: { w: RankedWO; initial: Invoice[] }) {
       <div className="overflow-hidden rounded-card border border-line bg-surface">
         <div className="flex items-center border-b border-line px-4 py-3">
           <b className="text-section text-ink">Invoices</b>
-          <Button
-            size="sm"
-            variant="secondary"
-            className="ml-auto"
-            onClick={() => setRows([...rows, { date: "", no: "", by: me.name, draft: true }])}
-          >
-            + Add invoice row
-          </Button>
+          {can.invoices ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="ml-auto"
+              onClick={() => setRows([...rows, { date: "", no: "", by: me.name, draft: true }])}
+            >
+              + Add invoice row
+            </Button>
+          ) : <span className="ml-auto text-small text-muted">Billing adds invoice rows</span>}
         </div>
         {rows.length === 0 ? (
-          <div className="px-4 py-7 text-center text-muted">No invoices yet. Add a row with the date sent and the invoice #.</div>
+          <div className="px-4 py-7 text-center text-muted">No invoices yet.{can.invoices && " Add a row with the date sent and the invoice #."}</div>
         ) : (
           <>
             <div className={cx(headRow, INV_COLS)}>
@@ -388,13 +403,17 @@ function BillingTab({ w, initial }: { w: RankedWO; initial: Invoice[] }) {
 
       <div className="flex flex-col gap-2 rounded-card border border-line bg-surface px-4 py-3.5">
         <span className="label-caps">Billing comment</span>
-        <TextArea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Anything billing should know: what gates an invoice, what to bill if the job stops early." />
+        {can.billingComment ? (
+          <TextArea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Anything billing should know: what gates an invoice, what to bill if the job stops early." />
+        ) : <span className={comment ? "text-ink" : "text-muted"}>{comment || "None"}</span>}
       </div>
 
-      <div className="flex items-center gap-3">
-        <Button variant="primary" disabled={!delivered} onClick={() => toast.show(`Closed ${w.wo}`)}>Close WO</Button>
-        <span className="text-small text-muted">Billing closes a WO by hand once it's Delivered.</span>
-      </div>
+      {can.close && (
+        <div className="flex items-center gap-3">
+          <Button variant="primary" disabled={!delivered} onClick={() => toast.show(`Closed ${w.wo}`)}>Close WO</Button>
+          <span className="text-small text-muted">Billing closes a WO by hand once it's Delivered.</span>
+        </div>
+      )}
     </div>
   );
 }

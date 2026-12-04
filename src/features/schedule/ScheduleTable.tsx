@@ -2,10 +2,13 @@ import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { WorkOrder } from "@/mock/data";
 import { useActions } from "@/app/actions";
-import { Avatar, Checkbox, Flag, NextStepButton, StageTrack, StatusPill, TypeTag, cx, holderTone, useToast, type FlagKind } from "@/ui";
-import { ENGINEERS, STARTED_STATUS, nextAfterStart, personName } from "@/features/work-order/data";
+import { Avatar, Checkbox, Flag, NextStepButton, StageTrack, TypeTag, cx, holderTone, useToast, type FlagKind } from "@/ui";
+import { ENGINEERS, STARTED_STATUS, nextAfterStart } from "@/features/work-order/data";
 import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
 import { patchWO, useWorkOrders, type RankedWO } from "@/features/work-order/store";
+import { DueMenu, HoldMenu, PersonCell, useCan } from "@/features/work-order/Editors";
+import { fieldValue, useFieldEdits, type FieldKey } from "@/features/work-order/fields";
+import { StatusPicker } from "@/features/work-order/StatusPicker";
 import { BUCKETS, WEEK_HOURS, type ColKey, type Group } from "./model";
 
 export type Look = "clean" | "grid";
@@ -18,8 +21,19 @@ const W: Record<Look, Record<string, string>> = {
   grid: { handle: "22px", pr: "34px", wo: "100px", type: "52px", cs: "minmax(0,1.7fr)", eng: "40px", qc: "40px", stage: "98px", status: "minmax(0,1.4fr)", days: "52px", due: "66px", next: "164px", hours: "60px", note: "minmax(0,1.2fr)" },
 };
 
-const HEAD: Record<string, string> = { handle: "", pr: "#", wo: "WO", type: "Type", cs: "Customer — site", eng: "Eng", qc: "QC", stage: "Stage", status: "Status", days: "Days", due: "Due", next: "Next step", hours: "Hours", note: "Latest note" };
-const RIGHT = new Set(["days", "due", "hours"]);
+const HEAD: Record<string, string> = {
+  handle: "", pr: "#", wo: "WO", type: "Type", cs: "Customer — site", eng: "Eng", qc: "QC", stage: "Stage", status: "Status", days: "Days", due: "Due", next: "Next step", hours: "Hours", note: "Latest note", menu: "",
+  industry: "Industry", phase: "Phase", contact: "Contact", scope: "Scope", created: "Created", monitors: "Mon.", plannedDeploy: "Plan deploy", studyLength: "Study", actualDeploy: "Deployed", actualPickup: "Picked up", daysDeployed: "Days out",
+};
+const RIGHT = new Set(["days", "due", "hours", "monitors", "daysDeployed", "created", "plannedDeploy", "actualDeploy", "actualPickup"]);
+/** Widths of the extra field columns (read-only in the list). */
+const FIELD_W: Record<string, string> = {
+  menu: "30px", industry: "100px", phase: "120px", contact: "minmax(0,1fr)", scope: "minmax(0,1.4fr)", created: "72px", monitors: "52px",
+  plannedDeploy: "84px", studyLength: "72px", actualDeploy: "78px", actualPickup: "78px", daysDeployed: "64px",
+};
+const FIELD_KEYS = new Set<string>(["industry", "phase", "contact", "scope", "created", "monitors", "plannedDeploy", "studyLength", "actualDeploy", "actualPickup", "daysDeployed"]);
+/** Interactive cells: a click there edits, it does not select the row. */
+const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onOpen, canDrag, onReorder, collapsed, onToggle, groupMeta }: {
   groups: Group[];
@@ -36,12 +50,14 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
   groupMeta?: (g: Group) => ReactNode;
 }) {
   const { moveNext } = useActions();
+  const can = useCan();
+  const edits = useFieldEdits();
   const [dragOver, setDragOver] = useState<string | null>(null);
   const dragId = useRef<string | null>(null);
   const grid = look === "grid";
-  const keys = ["handle", "pr", "wo", ...(cols.includes("type") ? ["type"] : []), "cs", ...(["eng", "qc", "stage"] as const).filter((c) => cols.includes(c)), "status",
-    ...(["days", "due", "next", "hours"] as const).filter((c) => cols.includes(c)), ...(cols.includes("note") && !peekOpen ? ["note"] : [])];
-  const template = keys.map((k) => W[look][k]).join(" ");
+  // Columns in the order the view keeps them (N75); # and WO always first, the row menu last.
+  const keys: string[] = ["handle", "pr", "wo", ...cols.filter((c) => !(c === "note" && peekOpen)), "menu"];
+  const template = keys.map((k) => W[look][k] ?? FIELD_W[k] ?? "90px").join(" ");
   const rowH = grid ? 28 : 34; // compact only (Jack, 2026-12-04)
   const av = grid ? 20 : 24;
   const grouped = groups.length > 1 || groups[0]?.kind !== "none";
@@ -88,20 +104,26 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
           {flags.length > 2 && <span className="text-label text-muted">+{flags.length - 2}</span>}
         </span>
       ),
-      eng: w.eng ? <Avatar initials={w.eng} size={av} title={personName(w.eng)} /> : <AssignMenu w={w} size={av} />,
-      qc: w.qc ? (
-        <span
-          title={`QC · ${personName(w.qc)}`}
-          style={{ background: "var(--holder-none-fg)", width: av, height: av, lineHeight: `${av}px` }}
-          className="inline-block flex-none rounded-full text-center text-[10px] font-bold text-white"
-        >
-          {w.qc}
+      // Engineer, QC, status, due and hold are edited right in the row (N58, N74); the rest are read-only.
+      eng: <span onClick={stop}>{w.eng || !can.fields ? <PersonCell w={w} role="eng" size={av} disabled={!can.fields} /> : <AssignMenu w={w} size={av} />}</span>,
+      qc: <span onClick={stop}>{w.qc || can.fields ? <PersonCell w={w} role="qc" size={av} disabled={!can.fields} /> : null}</span>,
+      stage: <StageTrack stages={w.stages} />,
+      status: <span className="min-w-0" onClick={stop}><StatusPicker w={w} size="sm" /></span>,
+      days: <span className={cx(w.days > 14 && "font-bold text-danger")}>{w.days}</span>,
+      due: can.fields ? (
+        <span onClick={stop}>
+          <DueMenu w={w} trigger={(t) => <button type="button" onClick={t} title="Change the client due date" className={cx("whitespace-nowrap rounded-[3px] px-0.5 hover:bg-mist hover:shadow-[inset_0_0_0_1px_var(--border-strong)]", w.dueLate && "font-bold text-danger")}>{w.due}</button>} />
+        </span>
+      ) : <span className={cx("whitespace-nowrap", w.dueLate && "font-bold text-danger")}>{w.due}</span>,
+      menu: can.fields ? (
+        <span onClick={stop}>
+          <HoldMenu w={w} trigger={(t) => <button type="button" onClick={t} aria-label={`More on ${w.wo}`} title={held ? "Take off hold" : "Put on hold"} className="rounded-full px-1 text-muted hover:bg-mist hover:text-ink">⋯</button>} />
         </span>
       ) : null,
-      stage: <StageTrack stages={w.stages} />,
-      status: <span className="min-w-0"><StatusPill status={w.status} holder={w.holder} /></span>,
-      days: <span className={cx(w.days > 14 && "font-bold text-danger")}>{w.days}</span>,
-      due: <span className={cx("whitespace-nowrap", w.dueLate && "font-bold text-danger")}>{w.due}</span>,
+      ...Object.fromEntries([...FIELD_KEYS].filter((k) => keys.includes(k)).map((k) => {
+        const v = fieldValue(w, k as FieldKey, edits);
+        return [k, <span key={k} className={cx("truncate", v ? "text-ink" : "text-muted")} title={v}>{v || "—"}</span>];
+      })),
       next: w.next && !held ? <NextStepButton label={w.next} onClick={() => moveNext(w)} /> : null,
       hours: <span>{w.hours || "—"}</span>,
       note: <span className="truncate text-small text-muted">{w.note}</span>,

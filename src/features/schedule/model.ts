@@ -11,7 +11,9 @@ export type GroupKey = "none" | "engineer" | "status" | "customer" | "type" | "s
 export type SortKey = "priority" | "due" | "days";
 export type Scope = "active" | "mine" | "delivered" | "all";
 export type QuickKey = "overdue" | "due14" | "stuck" | "missing" | "unassigned";
-export type ColKey = "type" | "eng" | "qc" | "stage" | "days" | "due" | "next" | "note" | "hours";
+export type ColKey =
+  | "type" | "cs" | "eng" | "qc" | "stage" | "status" | "days" | "due" | "next" | "note" | "hours"
+  | "industry" | "phase" | "contact" | "scope" | "created" | "monitors" | "plannedDeploy" | "studyLength" | "actualDeploy" | "actualPickup" | "daysDeployed";
 
 export interface ViewState {
   scope: Scope;
@@ -27,14 +29,23 @@ export interface ViewState {
 
 export interface ViewDef { key: string; label: string; state: ViewState; custom?: boolean; shared?: boolean; hint: string }
 
-export const ALL_COLS: { key: ColKey; label: string }[] = [
-  { key: "type", label: "Type" }, { key: "eng", label: "Engineer" }, { key: "qc", label: "QC" }, { key: "stage", label: "Stage" },
-  { key: "days", label: "Days in status" }, { key: "due", label: "Client due" }, { key: "next", label: "Next step" },
-  { key: "note", label: "Latest note" }, { key: "hours", label: "Hours logged" },
+/** Every column the list can show (N75), grouped for the Columns menu. # and WO are always first; Customer — site and Status can move but not be hidden. */
+export const ALL_COLS: { key: ColKey; label: string; group: "Job" | "People and dates" | "Field work" | "Progress"; locked?: boolean }[] = [
+  { key: "type", label: "Type", group: "Job" }, { key: "cs", label: "Customer — site", group: "Job", locked: true },
+  { key: "industry", label: "Industry", group: "Job" }, { key: "phase", label: "Phase of operation", group: "Job" },
+  { key: "scope", label: "Scope description", group: "Job" }, { key: "contact", label: "Customer contact", group: "Job" },
+  { key: "eng", label: "Engineer", group: "People and dates" }, { key: "qc", label: "QC reviewer", group: "People and dates" },
+  { key: "due", label: "Client due", group: "People and dates" }, { key: "created", label: "Date created", group: "People and dates" },
+  { key: "stage", label: "Stage track", group: "Progress" }, { key: "status", label: "Status", group: "Progress", locked: true },
+  { key: "days", label: "Days in status", group: "Progress" }, { key: "next", label: "Next step", group: "Progress" },
+  { key: "note", label: "Latest note", group: "Progress" }, { key: "hours", label: "Hours logged", group: "Progress" },
+  { key: "monitors", label: "Monitors", group: "Field work" }, { key: "plannedDeploy", label: "Planned deploy", group: "Field work" },
+  { key: "studyLength", label: "Study length", group: "Field work" }, { key: "actualDeploy", label: "Actual deploy", group: "Field work" },
+  { key: "actualPickup", label: "Actual pickup", group: "Field work" }, { key: "daysDeployed", label: "Days deployed", group: "Field work" },
 ];
 // QC reviewer is off the main rows (who has the ball shows in the status colour); it is on in the views about QC.
-const DEFAULT_COLS: ColKey[] = ["type", "eng", "stage", "days", "due", "next", "note"];
-const WITH_QC: ColKey[] = ["type", "eng", "qc", "stage", "days", "due", "next", "note"];
+const DEFAULT_COLS: ColKey[] = ["type", "cs", "eng", "stage", "status", "days", "due", "next", "note"];
+const WITH_QC: ColKey[] = ["type", "cs", "eng", "qc", "stage", "status", "days", "due", "next", "note"];
 
 const base: ViewState = { scope: "active", group: "none", sort: "priority", cols: DEFAULT_COLS, eng: [], type: [], customer: [], status: [], quick: [] };
 const v = (s: Partial<ViewState>): ViewState => ({ ...base, ...s });
@@ -61,7 +72,7 @@ export const REGISTER_VIEWS: ViewDef[] = [
   { key: "all", label: "All WOs", state: v({ scope: "all" }), hint: "Every work order: active by priority, then delivered." },
   { key: "active", label: "Active", state: v({}), hint: "Every job not yet delivered." },
   { key: "unassigned", label: "Unassigned", state: v({ quick: ["unassigned"] }), hint: "No engineer yet." },
-  { key: "billing", label: "Billing queue", state: v({ scope: "delivered", sort: "days", cols: ["type", "eng", "days", "note", "hours"] }), hint: "Delivered, longest since delivery first." },
+  { key: "billing", label: "Billing queue", state: v({ scope: "delivered", sort: "days", cols: ["type", "cs", "eng", "status", "days", "note", "hours"] }), hint: "Delivered, longest since delivery first." },
 ];
 
 export const QUICK: { key: QuickKey; label: string; test: (w: WorkOrder) => boolean }[] = [
@@ -143,7 +154,7 @@ export function settingsOf(s: ViewState): { label: string; value: string }[] {
   if (s.customer.length) f.push(`Customer: ${s.customer.join(", ")}`);
   if (s.status.length) f.push(`Status: ${s.status.map((b) => BUCKETS.find((x) => x.key === b)!.label).join(", ")}`);
   for (const k of s.quick) f.push(QUICK.find((x) => x.key === k)!.label);
-  const cols = ALL_COLS.filter((c) => s.cols.includes(c.key)).map((c) => c.label);
+  const cols = s.cols.map((k) => ALL_COLS.find((c) => c.key === k)?.label ?? k); // in the order shown
   return [
     { label: "Jobs", value: SCOPE_WORDS[s.scope] },
     { label: "Filters", value: f.length ? f.join(" · ") : "None" },
@@ -178,6 +189,14 @@ export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
   return order.map((k) => ({ key: k, label: k, rows: rows.filter((w) => keyOf(w) === k), kind: group })).filter((g) => g.rows.length);
 }
 
+/** Views saved before columns could move had no Customer — site or Status entry: put them back in their old place. */
+function withFixed(cols: ColKey[]): ColKey[] {
+  const out = [...cols];
+  if (!out.includes("cs")) out.splice(out.includes("type") ? out.indexOf("type") + 1 : 0, 0, "cs");
+  if (!out.includes("status")) { const i = out.findIndex((c) => c === "days" || c === "due" || c === "next"); out.splice(i < 0 ? out.length : i, 0, "status"); }
+  return out;
+}
+
 // ---------- Saved views (localStorage in the mock-up; per person or shared in the app, N69) ----------
 const STORE = "schedule-views-v1";
 export function loadCustom(register: boolean): ViewDef[] {
@@ -185,7 +204,7 @@ export function loadCustom(register: boolean): ViewDef[] {
     // Views saved before 2026-12-04 may still say group "waiting" or lack the status filter.
     return (JSON.parse(localStorage.getItem(STORE) ?? "[]") as (ViewDef & { register?: boolean })[])
       .filter((x) => !!x.register === register)
-      .map((x) => ({ ...x, state: { ...base, ...x.state, group: (x.state.group as string) === "waiting" ? "status" : x.state.group } }));
+      .map((x) => ({ ...x, state: { ...base, ...x.state, group: (x.state.group as string) === "waiting" ? "status" : x.state.group, cols: withFixed(x.state.cols ?? base.cols) } }));
   } catch { return []; }
 }
 export function saveCustom(register: boolean, list: ViewDef[]) {

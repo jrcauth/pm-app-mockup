@@ -2,17 +2,18 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { WO_TYPES } from "@/mock/data";
 import { usePersona } from "@/app/mockup";
-import { Button, Dialog, Field, PageHeader, Popover, Switch, TextInput, cx, useToast } from "@/ui";
+import { Button, Dialog, Field, PageHeader, Switch, TextInput, cx, useToast } from "@/ui";
 import { ENGINEERS } from "@/features/work-order/data";
-import { MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
 import { rank, setOrder, useWOState, useWorkOrders, type RankedWO } from "@/features/work-order/store";
 import { WOPeek } from "@/features/work-order/WOPeek";
 import { woPath } from "@/features/work-order/WorkOrderPage";
 import {
-  ALL_COLS, BUCKETS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, bucketOf, dueKey, groupRows, loadCustom, saveCustom,
-  settingsOf, type Bucket, type ColKey, type Group, type QuickKey, type ViewDef, type ViewState,
+  BUCKETS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, bucketOf, dueKey, groupRows, loadCustom, saveCustom,
+  settingsOf, type Bucket, type Group, type QuickKey, type ViewDef, type ViewState,
 } from "./model";
 import { EngineerLoad, ScheduleTable } from "./ScheduleTable";
+import { ColumnsMenu } from "./ColumnsMenu";
+import { useCan } from "@/features/work-order/Editors";
 import { BarMenu, BarSmart, BarTabs, type Ctl } from "./Toolbars";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -92,7 +93,9 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
   const anyFilter = !!text || state.eng.length + state.type.length + state.customer.length + state.status.length + state.quick.length > 0;
   const customers = [...new Set(scoped.map((w) => w.customer))].sort();
   const engOptions = [...ENGINEERS.map((p) => ({ key: p.initials, label: p.name })), { key: "", label: "Unassigned" }];
-  const canDrag = state.sort === "priority" && state.scope !== "delivered";
+  const can = useCan();
+  // Only managers and the super user reorder priority (D181); engineers see the order without drag handles.
+  const canDrag = can.priority && state.sort === "priority" && state.scope !== "delivered";
 
   // Keyboard: Esc closes the peek.
   useEffect(() => {
@@ -164,16 +167,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
           meta={plural(rows.length, "job")}
           actions={
             <>
-              <Popover align="right" trigger={(t) => <Button size="sm" onClick={t}>Columns ▾</Button>}>
-                {() => (
-                  <>
-                    <MenuGroup>Show columns</MenuGroup>
-                    {ALL_COLS.map((c) => (
-                      <MenuOption key={c.key} checked={state.cols.includes(c.key)} onClick={() => set({ cols: toggle<ColKey>(state.cols, c.key) })}>{c.label}</MenuOption>
-                    ))}
-                  </>
-                )}
-              </Popover>
+              <ColumnsMenu cols={state.cols} onChange={(cols) => set({ cols })} />
               <Button size="sm" onClick={() => toast.show("Mock-up: export is not built yet")}>Export</Button>
             </>
           }
