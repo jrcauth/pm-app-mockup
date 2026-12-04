@@ -7,7 +7,7 @@ import {
 } from "./week";
 
 // Week grid grouped by work order (README §6, §7).
-// "edit" = My time: one Task column (sub-task first, its Task muted beside it, D178), no WO status, a note on every
+// "edit" = My time: one Task column (sub-task first, its Task muted beside it, D183), no WO status, a note on every
 // entry (green corner = has a note; wheat = General entry still needs one), and a Time off row under General.
 // "review" = Approvals (read-only text, comments under the task, flagged lines wheat, per-line actions).
 const COLS = {

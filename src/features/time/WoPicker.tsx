@@ -4,8 +4,8 @@ import { REVIEW_WEEK, WORK_ORDERS, customerSite, findWO, type WorkOrder } from "
 import { Checkbox, TypeTag, cx } from "@/ui";
 import { taskKey, taskRows, type TaskRow } from "./tasks";
 
-// Add a work order to the week (D177, D178): a search box in the middle of the page. Pick the WO, then the
-// sub-task; the row lands in the grid. The WO's status is not shown here (D178); the tasks that fit it still
+// Add a work order to the week (D177, D183): a search box in the middle of the page. Pick the WO, then the
+// sub-task; the row lands in the grid. The WO's status is not shown here (D183); the tasks that fit it still
 // come first, under "Suggested" (N3).
 
 export interface WoPick { wo: WorkOrder; task: string; sub: string; oos: boolean }

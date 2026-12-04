@@ -19,7 +19,7 @@ import {
   type Hours, type OffType, type Week, type WeekGroup, type WeekLine,
 } from "./week";
 
-// My time (README §6; C1–C8, N5, N60–N63; D177, D178). One cell is one entry: hours plus a note.
+// My time (README §6; C1–C8, N5, N60–N63; D177, D183). One cell is one entry: hours plus a note.
 // Add work order and + General open search boxes; Time off is a row of whole days.
 
 /** Operations logs everything as General, with a class (D120). Made-up sample hours. */
@@ -437,5 +437,5 @@ function MyTimeScreen() {
 }
 
 export const timeOptions: ScreenOption[] = [
-  { id: "A", label: "Search box", note: "Picked 12/4 (D178): Add work order and General open a search box; a note on every entry", Component: MyTimeScreen },
+  { id: "A", label: "Search box", note: "Picked 12/4 (D183): Add work order and General open a search box; a note on every entry", Component: MyTimeScreen },
 ];
