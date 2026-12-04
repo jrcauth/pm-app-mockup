@@ -3,13 +3,20 @@ import { X } from "lucide-react";
 import { CUSTOMERS, WORK_ORDERS, type WorkOrder } from "@/mock/data";
 import { Button, Field, FilterChip, TextInput, cx } from "@/ui";
 import { PickerHeading, PickerSearch, PickerShell, TaskName, Token } from "./WoPicker";
-import { GENERAL_CLASSES, GENERAL_TASKS, TRAINING_CATEGORIES, isCustomerTask, isTraining } from "./tasks";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { GENERAL_CLASSES, GENERAL_TASKS, TRAINING_CATEGORIES, generalTree, isCustomerTask, isTraining } from "./tasks";
 
 // Add a General row (C3, C4, N63, D118), in the same box as Add work order. Step 1: the General task.
 // Step 2: what the old tracker asked on every General entry: class (required), training category for training,
 // and an optional customer and site. A customer with open work orders asks whether the time belongs on one.
 
 export interface GeneralPick { task: string; sub: string; cls: string; customer?: string; site?: string }
+
+/** A line in step 1: a heading, a folded Task (click to open its sub-tasks), or a task to pick. */
+type Row =
+  | { kind: "head"; label: string }
+  | { kind: "fold"; task: string; count: number; open: boolean }
+  | { kind: "pick"; t: [string, string]; inner?: boolean };
 
 export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLASSES, onPick, onLogOnWO, onClose }: {
   open: boolean;
@@ -31,29 +38,48 @@ export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLAS
   const [cq, setCq] = useState("");
   const [site, setSite] = useState("");
   const [showCustomer, setShowCustomer] = useState(false);
+  const [unfolded, setUnfolded] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    setQ(""); setI(0); setTask(null); setCls(defaultCls); setCat(""); setCustomer(""); setCq(""); setSite(""); setShowCustomer(false);
+    setQ(""); setI(0); setTask(null); setCls(defaultCls); setCat(""); setCustomer(""); setCq(""); setSite(""); setShowCustomer(false); setUnfolded(new Set());
     setTimeout(() => input.current?.focus(), 0);
   }, [open, defaultCls]);
 
-  const sections = useMemo(() => {
+  // Step 1 rows. Searching gives a flat list; otherwise "You use these", then the headings with each Task folded.
+  const tree = useMemo(generalTree, []);
+  const rows = useMemo((): Row[] => {
     const s = q.trim().toLowerCase();
-    const key = ([t, u]: [string, string]) => `${t}·${u}`;
     if (s) {
-      const hits = GENERAL_TASKS.filter(([t, u]) => `${t} ${u}`.toLowerCase().includes(s));
-      return hits.length ? [{ title: `${hits.length} match${hits.length === 1 ? "" : "es"}`, items: hits }] : [];
+      const hits = GENERAL_TASKS.filter(([t, u]) => `${t} ${u}`.toLowerCase().includes(s))
+        .sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
+      return hits.length ? [{ kind: "head", label: `${hits.length} match${hits.length === 1 ? "" : "es"}` }, ...hits.map((t): Row => ({ kind: "pick", t }))] : [];
     }
-    const mine = new Set(recent.map(key));
-    return [
-      { title: "You use these", items: recent },
-      { title: "All General tasks", items: GENERAL_TASKS.filter((x) => !mine.has(key(x))) },
-    ].filter((x) => x.items.length);
-  }, [q, recent]);
-  const hits = sections.flatMap((s) => s.items);
+    const out: Row[] = [];
+    if (recent.length) out.push({ kind: "head", label: "You use these" }, ...recent.map((t): Row => ({ kind: "pick", t })));
+    for (const { area, groups } of tree) {
+      out.push({ kind: "head", label: area });
+      for (const g of groups) {
+        if (!g.subs.length) { out.push({ kind: "pick", t: [g.task, ""] }); continue; }
+        const isOpen = unfolded.has(g.task);
+        out.push({ kind: "fold", task: g.task, count: g.subs.length + (g.bare ? 1 : 0), open: isOpen });
+        if (!isOpen) continue;
+        if (g.bare) out.push({ kind: "pick", t: [g.task, ""], inner: true });
+        out.push(...g.subs.map((u): Row => ({ kind: "pick", t: [g.task, u], inner: true })));
+      }
+    }
+    return out;
+  }, [q, recent, tree, unfolded]);
+  const live = rows.filter((r) => r.kind !== "head");
+  const fold = (task: string, to?: boolean) => setUnfolded((cur) => {
+    const next = new Set(cur);
+    if (to ?? !next.has(task)) next.add(task); else next.delete(task);
+    return next;
+  });
+  const allTasks = tree.flatMap((a) => a.groups.filter((g) => g.subs.length).map((g) => g.task));
+  const allOpen = allTasks.every((t) => unfolded.has(t));
 
   const openWOs = customer ? WORK_ORDERS.filter((w) => w.customer === customer && w.status !== "Delivered") : [];
   const sites = customer ? [...new Set(WORK_ORDERS.filter((w) => w.customer === customer).map((w) => w.site))] : [];
@@ -76,11 +102,25 @@ export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLAS
     onPick({ task: task[0], sub: training ? cat : task[1], cls, customer: customer || undefined, site: site || undefined });
   };
 
+  const act = (r: Row | undefined) => {
+    if (r?.kind === "fold") fold(r.task);
+    else if (r?.kind === "pick") choose(r.t);
+  };
+  // ↑↓ move · Enter picks, or opens a folded Task · → opens it · ← closes it (also from one of its sub-tasks).
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    const r = live[i];
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(x + 1, hits.length - 1)); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(x + 1, live.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
-    else if (e.key === "Enter") { e.preventDefault(); choose(hits[i]); }
+    else if (e.key === "Enter") { e.preventDefault(); act(r); }
+    else if (!q && e.key === "ArrowRight" && r?.kind === "fold") { e.preventDefault(); fold(r.task, true); }
+    else if (!q && e.key === "ArrowLeft" && r) {
+      const task = r.kind === "fold" ? r.task : r.kind === "pick" && r.inner ? r.t[0] : "";
+      if (!task) return;
+      e.preventDefault();
+      fold(task, false);
+      setI(live.findIndex((x) => x.kind === "fold" && x.task === task));
+    }
   };
   const onFormKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const inInput = (e.target as HTMLElement).tagName === "INPUT";
@@ -94,36 +134,58 @@ export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLAS
     let n = -1;
     return (
       <PickerShell label="Add General time" onClose={onClose}>
-        <PickerSearch inputRef={input} value={q} onChange={(v) => { setQ(v); setI(0); }} onKeyDown={onKey} placeholder="Search General tasks" />
+        <PickerSearch inputRef={input} value={q} onChange={(v) => { setQ(v); setI(0); }} onKeyDown={onKey} placeholder="Search General tasks and sub-tasks" />
         <div className="flex flex-none items-center gap-2 border-b border-line bg-wheat px-4 py-2 text-small text-ink">
           <span className="flex-1">If a work order exists for the work, log the time on it. General is only for work with no work order.</span>
           <button type="button" onClick={() => onLogOnWO(null)} className="flex-none font-semibold text-brand hover:underline">Add work order instead</button>
         </div>
-        <div className="min-h-0 flex-1 overflow-auto py-1.5">
-          {!hits.length && <div className="px-4 py-6 text-center text-muted">No General task matches “{q}”.</div>}
-          {sections.map((sec) => (
-            <div key={sec.title}>
-              <PickerHeading>{sec.title}</PickerHeading>
-              {sec.items.map((t) => {
-                n += 1;
-                const k = n;
-                return (
-                  <button
-                    key={t.join("·")}
-                    type="button"
-                    onMouseEnter={() => setI(k)}
-                    onClick={() => choose(t)}
-                    className={cx("flex w-full items-center px-4 py-1.5 text-left", k === i && "bg-mist")}
-                  >
-                    <TaskName task={t[0]} sub={t[1]} />
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+        <div className="min-h-0 flex-1 overflow-auto pb-1.5">
+          {!rows.length && <div className="px-4 py-6 text-center text-muted">No General task matches “{q}”.</div>}
+          {rows.map((r, at) => {
+            if (r.kind === "head") return <PickerHeading key={`h-${r.label}`}>{r.label}</PickerHeading>;
+            n += 1;
+            const k = n;
+            const hot = k === i;
+            if (r.kind === "fold") {
+              return (
+                <button
+                  key={`f-${r.task}`}
+                  type="button"
+                  aria-expanded={r.open}
+                  onMouseEnter={() => setI(k)}
+                  onClick={() => { setI(k); fold(r.task); input.current?.focus(); }}
+                  className={cx("flex w-full items-center gap-1.5 px-4 py-1.5 text-left", hot && "bg-mist")}
+                >
+                  {r.open ? <ChevronDown size={15} className="flex-none text-muted" /> : <ChevronRight size={15} className="flex-none text-muted" />}
+                  <span className={cx("text-ink", r.open && "font-semibold")}>{r.task}</span>
+                  <span className="text-small text-muted">{r.count}</span>
+                </button>
+              );
+            }
+            const [t, u] = r.t;
+            return (
+              <button
+                key={`p-${at}-${t}·${u}`}
+                type="button"
+                onMouseEnter={() => setI(k)}
+                onClick={() => choose(r.t)}
+                className={cx("flex w-full items-center py-1.5 pr-4 text-left", r.inner ? "pl-[54px]" : "pl-[37px]", hot && "bg-mist")}
+              >
+                {r.inner
+                  ? <span className={cx("ellipsis", u ? "text-ink" : "text-muted")}>{u || `${t}, no sub-task`}</span>
+                  : <TaskName task={t} sub={u} />}
+                {hot && <span className="ml-auto flex-none pl-3 text-small text-muted">Enter to pick</span>}
+              </button>
+            );
+          })}
         </div>
-        <div className="flex flex-none border-t border-line bg-canvas px-4 py-2 text-small text-muted">
-          <span className="ml-auto">↑↓ move · Enter picks the task · Esc close</span>
+        <div className="flex flex-none items-center border-t border-line bg-canvas px-4 py-2 text-small text-muted">
+          {!q && (
+            <button type="button" onClick={() => { setUnfolded(allOpen ? new Set() : new Set(allTasks)); input.current?.focus(); }} className="font-semibold text-brand hover:underline">
+              {allOpen ? "Fold all" : "Open all"}
+            </button>
+          )}
+          <span className="ml-auto">↑↓ move · Enter picks or opens · → ← open and fold · Esc close</span>
         </div>
       </PickerShell>
     );

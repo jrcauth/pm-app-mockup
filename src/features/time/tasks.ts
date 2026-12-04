@@ -80,6 +80,27 @@ export const GENERAL_TASKS: [string, string][] = [
   ["Research (Outside of Eng. Job)", "White Papers"], ["Marketing", ""], ["Legal", "Supply Chain"], ["Billing", "AP"],
   ["NPIQ Development", "Spec Building"], ["Safety", ""],
 ];
+/** The General Tasks under four headings, for the picker only (the Tasks and sub-tasks are the old tracker's). */
+export const GENERAL_AREAS: [string, string[]][] = [
+  ["Engineering support", ["Queue Meeting", "Queue Management", "Office Field Support", "Training Received", "Training Administered"]],
+  ["Customers and sales", ["Existing Customer Support", "Quoting", "Sales", "Business Development", "Marketing"]],
+  ["Development and research", ["Product Development", "NPIQ Development", "Research (Outside of Eng. Job)"]],
+  ["Running the company", ["Company Administrative", "Billing", "Forecasting", "Human Resources", "Legal", "Safety"]],
+];
+export interface GeneralGroup { task: string; subs: string[]; bare: boolean }
+/** Each heading's Tasks with their sub-tasks (A to Z); bare = the Task can be logged with no sub-task. */
+export const generalTree = (): { area: string; groups: GeneralGroup[] }[] => {
+  const placed = new Set(GENERAL_AREAS.flatMap(([, t]) => t));
+  const rest = [...new Set(GENERAL_TASKS.map(([t]) => t))].filter((t) => !placed.has(t));
+  return [...GENERAL_AREAS, ...(rest.length ? [["Other", rest] as [string, string[]]] : [])].map(([area, tasks]) => ({
+    area,
+    groups: tasks.map((task) => ({
+      task,
+      subs: GENERAL_TASKS.filter(([t, u]) => t === task && u).map(([, u]) => u).sort(),
+      bare: GENERAL_TASKS.some(([t, u]) => t === task && !u),
+    })),
+  }));
+};
 export const GENERAL_CLASSES = ["Engineering", "General", "Permanent", "32'", "24'", "NPIQ", "Continuous Monitoring"];
 export const TRAINING_CATEGORIES = [
   "Field Work/Responsibilities", "SvanNET/SvanPC++", "Other Data Processing", "SIG Data Processing", "SIG Calibration", "SoundPLAN",

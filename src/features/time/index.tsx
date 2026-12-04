@@ -259,8 +259,9 @@ function MyTime() {
     for (const w of [week, sheetAt(offset - 1).week]) {
       for (const g of w.groups.filter(isGeneral)) {
         for (const l of g.lines) {
-          const k = taskKey(l.task, l.sub);
-          if (!seen.has(k)) { seen.add(k); out.push([l.task, l.sub]); }
+          const sub = l.sub === "—" ? "" : l.sub; // last week's sample data marks "no sub-task" with a dash
+          const k = taskKey(l.task, sub);
+          if (!seen.has(k)) { seen.add(k); out.push([l.task, sub]); }
         }
       }
     }
