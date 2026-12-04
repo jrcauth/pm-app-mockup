@@ -1,9 +1,8 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { WO_TYPES } from "@/mock/data";
 import { usePersona } from "@/app/mockup";
-import { Avatar, Button, Dialog, Field, PageHeader, Popover, Switch, TextInput, cx, useToast } from "@/ui";
+import { Button, Dialog, Field, PageHeader, Popover, Switch, TextInput, cx, useToast } from "@/ui";
 import { ENGINEERS } from "@/features/work-order/data";
 import { MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
 import { rank, setOrder, useWOState, useWorkOrders, type RankedWO } from "@/features/work-order/store";
@@ -42,8 +41,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
   const view = views.find((v) => v.key === viewKey)!;
   const [state, setState] = useState<ViewState>(() => ({ ...view.state, ...alias?.patch }));
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
-  const [walk, setWalk] = useState<number | null>(null);
-  useEffect(() => { setState({ ...view.state, ...alias?.patch }); setCollapsed(new Set()); setWalk(null); }, [rawKey, viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setState({ ...view.state, ...alias?.patch }); setCollapsed(new Set()); }, [rawKey, viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<ViewState>) => setState((s) => ({ ...s, ...patch }));
   const goView = (k: string) => { params.set("view", k); params.delete("q"); setParams(params); setQ(""); };
   const dirty = JSON.stringify(state) !== JSON.stringify(view.state);
@@ -77,9 +75,6 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
     : state.sort === "days" ? [...filtered].sort((a, b) => b.days - a.days)
     : filtered;
   const groups = useMemo(() => groupRows(rows, state.group), [rows, state.group]);
-  const grouped = state.group !== "none";
-  const walkAt = walk === null ? null : Math.min(walk, groups.length - 1);
-  const shownGroups = walkAt !== null && grouped ? [groups[walkAt]] : groups;
 
   // Counts for the status strip (option C): every other filter applies, the status one does not.
   const counts = useMemo(() => {
@@ -99,17 +94,15 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
   const engOptions = [...ENGINEERS.map((p) => ({ key: p.initials, label: p.name })), { key: "", label: "Unassigned" }];
   const canDrag = state.sort === "priority" && state.scope !== "delivered";
 
-  // Keyboard: Esc closes the peek or ends the walk-through; ← → step through groups while walking.
+  // Keyboard: Esc closes the peek.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT") return;
-      if (e.key === "Escape") { if (sel) setSel(null); else setWalk(null); }
-      if (walk !== null && e.key === "ArrowRight") setWalk((n) => Math.min((n ?? 0) + 1, groups.length - 1));
-      if (walk !== null && e.key === "ArrowLeft") setWalk((n) => Math.max((n ?? 0) - 1, 0));
+      if (e.key === "Escape" && sel) setSel(null);
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [sel, walk, groups.length]);
+  }, [sel]);
 
   // Drag ⋮⋮ to reorder; the app renumbers 1–N (D51).
   const reorder = (id: string, target: string) => {
@@ -151,8 +144,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
     counts, quickCounts, total: scoped.filter((w) => passes(w, "status")).length,
     anyFilter, clearFilters: () => { setQ(""); set({ eng: [], type: [], customer: [], status: [], quick: [] }); },
     toggleQuick: (k) => set({ quick: toggle<QuickKey>(state.quick, k) }),
-    setGroup: (group) => { set({ group }); setWalk(null); setCollapsed(new Set()); },
-    canWalk: grouped && walk === null, startWalk: () => { setWalk(0); setCollapsed(new Set()); },
+    setGroup: (group) => { set({ group }); setCollapsed(new Set()); },
   };
 
   const groupMeta = (g: Group) => {
@@ -190,18 +182,8 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
         </PageHeader>
 
         <div className="px-6 pb-6 pt-3">
-          {walkAt !== null && grouped && (
-            <WalkBar
-              group={groups[walkAt]}
-              index={walkAt}
-              total={groups.length}
-              onPrev={() => setWalk(Math.max(0, walkAt - 1))}
-              onNext={() => setWalk(Math.min(groups.length - 1, walkAt + 1))}
-              onDone={() => setWalk(null)}
-            />
-          )}
           <ScheduleTable
-            groups={shownGroups}
+            groups={groups}
             look="grid"
             cols={state.cols}
             peekOpen={!!peek}
@@ -210,7 +192,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
             onOpen={open}
             canDrag={canDrag}
             onReorder={reorder}
-            collapsed={walk !== null ? new Set() : collapsed}
+            collapsed={collapsed}
             onToggle={(k) => setCollapsed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
             groupMeta={groupMeta}
           />
@@ -237,25 +219,6 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
         search={q.trim()}
         suggested={dirty ? `${view.label} (mine)` : ""}
       />
-    </div>
-  );
-}
-
-// Morning call walk-through: one group at a time, ← → to step.
-function WalkBar({ group, index, total, onPrev, onNext, onDone }: { group: Group; index: number; total: number; onPrev: () => void; onNext: () => void; onDone: () => void }) {
-  return (
-    <div className="mb-2 flex items-center gap-3 rounded-card border border-brand bg-brand-tint px-3 py-2">
-      <span className="label-caps text-brand">Walk-through</span>
-      <Button size="sm" onClick={onPrev} disabled={index === 0} icon={<ChevronLeft size={14} />}>Prev</Button>
-      <span className="flex items-center gap-2">
-        {group.initials && <Avatar initials={group.initials} size={22} />}
-        <b className="text-ink">{group.label || "Unassigned"}</b>
-        <span className="text-small text-muted">{index + 1} of {total}</span>
-      </span>
-      <Button size="sm" variant="primary" onClick={onNext} disabled={index === total - 1}>Next <ChevronRight size={14} /></Button>
-      <span className="text-small text-muted">← → keys work too</span>
-      <span className="flex-1" />
-      <Button size="sm" variant="ghost" onClick={onDone}>Done</Button>
     </div>
   );
 }

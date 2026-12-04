@@ -35,8 +35,6 @@ export interface Ctl {
   clearFilters: () => void;
   toggleQuick: (k: QuickKey) => void;
   setGroup: (g: GroupKey) => void;
-  canWalk: boolean;
-  startWalk: () => void;
 }
 
 const GROUPS: { key: GroupKey; label: string }[] = [
@@ -132,7 +130,6 @@ function GroupSort({ ctl }: { ctl: Ctl }) {
           </>
         )}
       </Popover>
-      {ctl.canWalk && <Button size="sm" variant="secondary" onClick={ctl.startWalk}>Walk through ▸</Button>}
     </>
   );
 }
