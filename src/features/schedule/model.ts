@@ -42,7 +42,7 @@ export const SCHEDULE_VIEWS: ViewDef[] = [
   { key: "call", label: "Morning call", state: v({}), hint: "Every active job, top priority first. The Eng Sched." },
   { key: "engineer", label: "By engineer", state: v({ group: "engineer" }), hint: "What's on each engineer's plate, in priority order." },
   { key: "plates", label: "Plates", state: v({ group: "engineer", layout: "columns" }), hint: "One column per engineer. Drag a card to reassign it." },
-  { key: "waiting", label: "Waiting on", state: v({ group: "waiting", cols: WITH_QC }), hint: "Queued for the engineer or for QC, in QC review, or waiting on the customer." },
+  { key: "waiting", label: "Waiting on", state: v({ group: "waiting", cols: WITH_QC }), hint: "What's blocked, by the action it needs: assign it, nudge QC, chase the customer." },
   { key: "mine", label: "My queue", state: v({ scope: "mine", cols: WITH_QC }), hint: "Jobs where you're the engineer or QC." },
   { key: "due", label: "Due soon", state: v({ quick: ["due14"], sort: "due" }), hint: "Overdue or due in the next 14 days, soonest first." },
   { key: "stuck", label: "Stuck", state: v({ quick: ["stuck"], sort: "days" }), hint: "More than 14 days in the same status, longest first." },
@@ -108,10 +108,11 @@ export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
     const live = rows.filter((w) => w.flag !== "hold");
     const kind = (w: RankedWO) => statusKind(w.status);
     return [
-      { key: "ready", label: "Queue · ready for the engineer", rows: live.filter((w) => kind(w) === "Queue" && w.holder !== "QC"), kind: "waiting" },
-      { key: "qcqueue", label: "Queue · waiting for QC", rows: live.filter((w) => kind(w) === "Queue" && w.holder === "QC").sort(longest), kind: "waiting" },
-      { key: "review", label: "In QC review", rows: live.filter((w) => kind(w) === "Review").sort(longest), kind: "waiting" },
-      { key: "customer", label: "Waiting on the customer", rows: live.filter((w) => kind(w) === "Customer").sort(longest), kind: "waiting" },
+      // One group per action on the call: assign it, nudge QC, chase the customer.
+      // Assigned jobs that haven't started are on that engineer's plate (By engineer), not here.
+      { key: "unassigned", label: "Needs an engineer", rows: live.filter((w) => !w.eng), kind: "waiting" },
+      { key: "qc", label: "With QC", rows: live.filter((w) => w.eng && w.holder === "QC").sort(longest), kind: "waiting" },
+      { key: "customer", label: "Waiting on the customer", rows: live.filter((w) => w.eng && kind(w) === "Customer").sort(longest), kind: "waiting" },
     ];
   }
   const keyOf = (w: RankedWO) =>

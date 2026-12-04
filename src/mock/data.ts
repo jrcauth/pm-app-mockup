@@ -125,7 +125,8 @@ const EXTRA_WOS: WorkOrder[] = EXTRA.map(([wo, type, customer, site, eng, qc, st
   };
 });
 
-export const WORK_ORDERS: WorkOrder[] = [...HANDED_OFF, ...EXTRA_WOS];
+// Every open job has a next step; a new one's is "Start", and the status box asks for the engineer (D171).
+export const WORK_ORDERS: WorkOrder[] = [...HANDED_OFF, ...EXTRA_WOS].map((w) => (w.status === "Request Received" && !w.next ? { ...w, next: "Start" } : w));
 
 export const customerSite = (w: WorkOrder) => `${w.customer} — ${w.site}`;
 export const findWO = (id: string | undefined) => WORK_ORDERS.find((w) => w.wo === id);

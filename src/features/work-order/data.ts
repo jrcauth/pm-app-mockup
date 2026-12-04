@@ -15,27 +15,67 @@ export function daysAgo(n: number) {
 
 export const personName = (initials: string) => PEOPLE.find((p) => p.initials === initials)?.name ?? initials;
 export const ENGINEERS = PEOPLE.filter((p) => p.role === "Engineer" && p.department === "Engineering" && p.active);
+/** QC reviewers: the engineering managers in the sample data. */
+export const PEOPLE_QC = PEOPLE.filter((p) => p.role === "Manager" && p.department === "Engineering" && p.active);
 
-// ---------- Status list (made up; the real one is the PRD Status Map) ----------
+// ---------- Status list (made up from the PRD status tables in 03; the real one is per WO type) ----------
 export const STAGES = ["Prelim", "Field", "Model", "Prelim res.", "Report"] as const;
-type S = [string, Holder];
+/** [status, holder, the milestone it stamps]. */
+type S = [string, Holder, string];
 const STAGE_STATUSES: S[][] = [
-  [["Request Received", "Urban"], ["Info Review", "Urban"], ["Waiting on Customer: Info", "Customer"], ["Waiting on Surface Permission", "Customer"]],
-  [["Scheduled", "Field"], ["Deployed", "Field"], ["Waiting for Processing", "Urban"], ["Processing", "Urban"], ["Processing QC", "QC"]],
-  [["Ready for Modeling", "Urban"], ["Modeling", "Urban"], ["Waiting for Model QC", "QC"], ["In Model QC", "QC"], ["Model Edits", "Urban"]],
-  [["Prelim Results Draft", "Urban"], ["Waiting for Prelim QC", "QC"], ["Waiting on Customer: Prelim Approval", "Customer"]],
-  [["Ready for Report", "Urban"], ["Writing Report", "Urban"], ["In Report QC", "QC"], ["Report Edits", "Urban"], ["Delivered", "Billing"]],
+  [["Request Received", "Urban", "Request received"], ["Info Review", "Urban", "Information review start"], ["Waiting on Customer: Info", "Customer", "Information request sent"], ["Waiting on Surface Permission", "Customer", "Locations approved by customer"]],
+  [["Scheduled", "Field", "Deploy scheduled"], ["Deployed", "Field", "Monitors deployed"], ["Waiting for Processing", "Urban", "Monitors picked up"], ["Processing", "Urban", "Data processing started"], ["Waiting for Processing QC", "QC", "Data processing ready for QC"], ["In Processing QC", "QC", "Data processing QC start"], ["Processing Edits", "Urban", "Data processing checked"]],
+  [["Ready for Modeling", "Urban", "Prelim info received"], ["Modeling", "Urban", "Modeling started"], ["Waiting for Model QC", "QC", "Model ready for QC"], ["In Model QC", "QC", "Model QC start"], ["Model Edits", "Urban", "Model reviewed"]],
+  [["Prelim Results Draft", "Urban", "Prelim results started"], ["Waiting for Prelim QC", "QC", "Prelim results ready for QC"], ["In Prelim QC", "QC", "Prelim results QC start"], ["Waiting on Customer: Prelim Approval", "Customer", "Prelim results sent to customer"]],
+  [["Ready for Report", "Urban", "Prelim results approved"], ["Writing Report", "Urban", "Report started"], ["Waiting for Report QC", "QC", "Report ready for QC"], ["In Report QC", "QC", "Report QC start"], ["Report Edits", "Urban", "Report reviewed"], ["Delivered", "Billing", "Report sent to customer"]],
 ];
 
 export function holderOf(status: string): Holder {
   for (const g of STAGE_STATUSES) for (const [s, h] of g) if (s === status) return h;
   return "Urban";
 }
+export function milestoneOf(status: string): string {
+  for (const g of STAGE_STATUSES) for (const [s, , m] of g) if (s === status) return m;
+  return status;
+}
 
 /** Statuses grouped by the stages this WO's type uses (n/a stages drop out). */
 export function statusGroups(w: WorkOrder) {
-  return STAGES.map((stage, i) => ({ stage, state: w.stages[i], statuses: STAGE_STATUSES[i].map(([status, holder]) => ({ status, holder })) }))
+  return STAGES.map((stage, i) => ({ stage, index: i, state: w.stages[i], statuses: STAGE_STATUSES[i].map(([status, holder]) => ({ status, holder })) }))
     .filter((g) => g.state !== "na");
+}
+const flatStatuses = (w: WorkOrder) => statusGroups(w).flatMap((g) => g.statuses.map((s) => s.status));
+
+/** Branches, not steps: waiting on the customer and edit rounds happen only on some jobs, so jumping past them is not a skip. */
+const optional = (status: string) => status.startsWith("Waiting on") || status.endsWith("Edits");
+
+/** The next-step button says "Model QC"; the status it moves to is "Waiting for Model QC". */
+export function targetOf(w: WorkOrder, label: string) {
+  if (label === "Start") return STARTED_STATUS;
+  const flat = flatStatuses(w);
+  if (flat.includes(label)) return label;
+  return flat.find((s) => s === `Waiting for ${label.replace("Prelim Results", "Prelim")}`) ?? label;
+}
+
+/** Milestones jumped over by a move forward (D132). Moving back (a QC return) skips nothing. */
+export function skippedBetween(w: WorkOrder, to: string) {
+  const flat = flatStatuses(w);
+  const a = flat.indexOf(w.status);
+  const b = flat.indexOf(to);
+  if (a < 0 || b <= a + 1) return [];
+  return flat.slice(a + 1, b).filter((s) => !optional(s)).map((s) => ({ status: s, milestone: milestoneOf(s) }));
+}
+
+/** What the WO looks like after the move (mock-up only: the store patch). */
+export function applyMove(w: WorkOrder, to: string, eng: string, qc: string): Partial<WorkOrder> {
+  const flat = flatStatuses(w);
+  const i = flat.indexOf(to);
+  const next = flat.slice(i + 1).find((s) => !optional(s)) ?? "";
+  const si = STAGE_STATUSES.findIndex((g) => g.some(([s]) => s === to));
+  return {
+    status: to, holder: holderOf(to), days: 0, eng, qc, next, dialogField: "", flag: w.flag === "missing" ? "" : w.flag,
+    stages: w.stages.map((st, k) => (st === "na" ? "na" : k < si ? "done" : k === si ? "current" : "upcoming")),
+  };
 }
 
 /** Assigning on Request Received offers to start the job (D165, N53). */
@@ -44,7 +84,7 @@ export const nextAfterStart = (w: WorkOrder) => (w.stages[2] !== "na" ? "Ready f
 
 /** Flattened status order for this WO, used to write plausible change-log lines. */
 function previousStatus(w: WorkOrder) {
-  const flat = statusGroups(w).flatMap((g) => g.statuses.map((s) => s.status));
+  const flat = flatStatuses(w);
   const i = flat.indexOf(w.status);
   return i > 0 ? flat[i - 1] : "Request Received";
 }
@@ -174,6 +214,13 @@ export function scopeFor(w: WorkOrder) {
 /** Fields a later status asks for that are still empty (shown as MISSING flags and wheat needed-by prompts). */
 export function missingFor(w: WorkOrder) {
   return MISSING_FIELDS.filter(([wo]) => wo === w.wo).map(([, field, asked]) => ({ field, neededBy: asked.replace("asked by ", "") }));
+}
+
+/** Missing fields a move to `to` needs: those needed by `to` or by any status it jumps over (D114, N50). */
+export function neededFor(w: WorkOrder, to: string) {
+  const flat = flatStatuses(w);
+  const t = flat.indexOf(to);
+  return missingFor(w).filter((m) => { const i = flat.indexOf(m.neededBy); return i >= 0 && i <= t; });
 }
 
 export interface SummaryField { k: string; v: string; needed?: boolean }

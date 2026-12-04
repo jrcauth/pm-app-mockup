@@ -199,8 +199,8 @@ function GroupLabel({ g }: { g: Group }) {
     );
   }
   if (g.kind === "waiting") {
-    // Dot in the colour of who has the ball: Urban (ready), QC (queue and review), Customer.
-    const t = holderTone(g.key === "ready" ? "Urban" : g.key === "customer" ? "Customer" : "QC");
+    // Dot in the colour of who has the ball: Urban (needs an engineer), QC, Customer.
+    const t = holderTone(g.key === "unassigned" ? "Urban" : g.key === "customer" ? "Customer" : "QC");
     return (
       <span className="flex items-center gap-2">
         <i className="h-2.5 w-2.5 rounded-full" style={{ background: t.dot ?? t.fg }} />

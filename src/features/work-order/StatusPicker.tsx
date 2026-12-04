@@ -6,10 +6,10 @@ import { statusGroups } from "./data";
 import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "./FloatingMenu";
 
 // StatusPill ▾ opens the grouped picker: Next, then by stage, then Put on hold and Cancel WO… (README component inventory).
-// Anyone can move a job (D56). The Next pick goes through moveNext, so the status dialog still opens when the move needs a field.
+// Anyone can move a job (D56). Every pick opens the status change box (D171); a jump ahead asks about the skipped milestones (D132).
 export function StatusPicker({ w, size = "md" }: { w: WorkOrder; size?: "sm" | "md" }) {
   const toast = useToast();
-  const { moveNext } = useActions();
+  const { moveNext, moveTo } = useActions();
   const [cancelling, setCancelling] = useState(false);
   const held = w.flag === "hold";
   return (
@@ -40,7 +40,7 @@ export function StatusPicker({ w, size = "md" }: { w: WorkOrder; size?: "sm" | "
                       checked={current}
                       disabled={current}
                       right={current ? "now" : undefined}
-                      onClick={() => { close(); toast.show(`Moved ${w.wo} to ${s.status}`); }}
+                      onClick={() => { close(); moveTo(w, s.status); }}
                     >
                       <span className="inline-flex items-center gap-2">
                         <i className="h-[7px] w-[7px] flex-none rounded-full" style={{ background: holderDot(s.holder) }} />
