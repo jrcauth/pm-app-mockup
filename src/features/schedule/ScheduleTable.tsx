@@ -6,7 +6,7 @@ import { Avatar, Checkbox, Flag, NextStepButton, StageTrack, StatusPill, TypeTag
 import { ENGINEERS, STARTED_STATUS, nextAfterStart, personName } from "@/features/work-order/data";
 import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
 import { patchWO, useWorkOrders, type RankedWO } from "@/features/work-order/store";
-import { WEEK_HOURS, type ColKey, type Group } from "./model";
+import { BUCKETS, WEEK_HOURS, type ColKey, type Group } from "./model";
 
 export type Look = "clean" | "grid";
 
@@ -21,10 +21,9 @@ const W: Record<Look, Record<string, string>> = {
 const HEAD: Record<string, string> = { handle: "", pr: "#", wo: "WO", type: "Type", cs: "Customer — site", eng: "Eng", qc: "QC", stage: "Stage", status: "Status", days: "Days", due: "Due", next: "Next step", hours: "Hours", note: "Latest note" };
 const RIGHT = new Set(["days", "due", "hours"]);
 
-export function ScheduleTable({ groups, look, comfortable, cols, peekOpen, sel, onSelect, onOpen, canDrag, onReorder, collapsed, onToggle, groupMeta }: {
+export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onOpen, canDrag, onReorder, collapsed, onToggle, groupMeta }: {
   groups: Group[];
   look: Look;
-  comfortable: boolean;
   cols: ColKey[];
   peekOpen: boolean;
   sel: string | null;
@@ -43,7 +42,7 @@ export function ScheduleTable({ groups, look, comfortable, cols, peekOpen, sel, 
   const keys = ["handle", "pr", "wo", ...(cols.includes("type") ? ["type"] : []), "cs", ...(["eng", "qc", "stage"] as const).filter((c) => cols.includes(c)), "status",
     ...(["days", "due", "next", "hours"] as const).filter((c) => cols.includes(c)), ...(cols.includes("note") && !peekOpen ? ["note"] : [])];
   const template = keys.map((k) => W[look][k]).join(" ");
-  const rowH = grid ? (comfortable ? 34 : 28) : comfortable ? 40 : 34;
+  const rowH = grid ? 28 : 34; // compact only (Jack, 2026-12-04)
   const av = grid ? 20 : 24;
   const grouped = groups.length > 1 || groups[0]?.kind !== "none";
   const minWidth = keys.length * (grid ? 70 : 62) + 300;
@@ -198,11 +197,12 @@ function GroupLabel({ g }: { g: Group }) {
       </span>
     );
   }
-  if (g.kind === "waiting") {
-    // Dot in the colour of who has the ball: Urban (needs an engineer), QC, Customer.
-    const t = holderTone(g.key === "unassigned" ? "Urban" : g.key === "customer" ? "Customer" : "QC");
+  if (g.kind === "status") {
+    // Dot in the colour of who has the ball, as on the status pills.
+    const b = BUCKETS.find((x) => x.key === g.key);
+    const t = holderTone(b?.holder ?? "None");
     return (
-      <span className="flex items-center gap-2">
+      <span className="flex items-center gap-2" title={b?.hint}>
         <i className="h-2.5 w-2.5 rounded-full" style={{ background: t.dot ?? t.fg }} />
         <b className="text-ink">{g.label}</b>
       </span>
@@ -211,7 +211,7 @@ function GroupLabel({ g }: { g: Group }) {
   return <b className="text-ink">{g.label}</b>;
 }
 
-/** Engineer header: load this week + what's on the plate. Shared by rows and the column board. */
+/** Engineer header: load this week + what's on the plate. */
 export function EngineerLoad({ g, compact }: { g: Group; compact?: boolean }) {
   if (g.kind !== "engineer" || !g.initials) return null;
   const h = WEEK_HOURS[g.initials] ?? 0;

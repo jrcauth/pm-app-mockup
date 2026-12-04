@@ -1,32 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { WO_TYPES } from "@/mock/data";
 import { usePersona } from "@/app/mockup";
-import { Avatar, Button, Dialog, Field, FilterChip, PageHeader, Popover, Segmented, Switch, TextInput, cx, useToast } from "@/ui";
+import { Avatar, Button, Dialog, Field, PageHeader, Popover, Switch, TextInput, cx, useToast } from "@/ui";
 import { ENGINEERS } from "@/features/work-order/data";
-import { MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
+import { MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
 import { rank, setOrder, useWOState, useWorkOrders, type RankedWO } from "@/features/work-order/store";
 import { WOPeek } from "@/features/work-order/WOPeek";
 import { woPath } from "@/features/work-order/WorkOrderPage";
 import {
-  ALL_COLS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, dueKey, groupRows, loadCustom, saveCustom,
-  type ColKey, type Group, type GroupKey, type QuickKey, type SortKey, type ViewDef, type ViewState,
+  ALL_COLS, BUCKETS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, bucketOf, dueKey, groupRows, loadCustom, saveCustom,
+  type Bucket, type ColKey, type Group, type QuickKey, type ViewDef, type ViewState,
 } from "./model";
-import { EngineerLoad, ScheduleTable, type Look } from "./ScheduleTable";
-import { PlatesBoard } from "./PlatesBoard";
+import { EngineerLoad, ScheduleTable } from "./ScheduleTable";
+import { BarMenu, BarSmart, BarTabs, type Ctl } from "./Toolbars";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
-const GROUPS: { key: GroupKey; label: string }[] = [
-  { key: "none", label: "No grouping" }, { key: "engineer", label: "Engineer" }, { key: "waiting", label: "Waiting on" },
-  { key: "customer", label: "Customer" }, { key: "type", label: "WO type" }, { key: "stage", label: "Stage" },
-];
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "priority", label: "Priority" }, { key: "due", label: "Client due, soonest" }, { key: "days", label: "Days in status, longest" },
-];
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-export function ScheduleList({ register, look = "grid" }: { register?: boolean; look?: Look }) {
+/** Which search-and-filter bar to show: A tabs with a filter panel, B a view menu + find box, C one smart bar + status strip. */
+export type BarKind = "tabs" | "menu" | "smart";
+
+export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; bar?: BarKind }) {
   const [params, setParams] = useSearchParams();
   const persona = usePersona();
   const nav = useNavigate();
@@ -38,23 +34,25 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
   const builtIn = register ? REGISTER_VIEWS : SCHEDULE_VIEWS;
   const [custom, setCustom] = useState<ViewDef[]>(() => loadCustom(!!register));
   const views = [...builtIn, ...custom];
+  // Engineers land on My queue, everyone else on Morning call (07 List Views: My queue is the Engineer default).
+  const home = !register && persona.key === "engineer" ? "mine" : builtIn[0].key;
   const rawKey = params.get("view") ?? "";
-  const viewKey = views.some((v) => v.key === rawKey) ? rawKey : VIEW_ALIASES[rawKey] && !register ? VIEW_ALIASES[rawKey] : builtIn[0].key;
+  const alias = !register ? VIEW_ALIASES[rawKey] : undefined;
+  const viewKey = views.some((v) => v.key === rawKey) ? rawKey : alias ? alias.view : home;
   const view = views.find((v) => v.key === viewKey)!;
-  const [state, setState] = useState<ViewState>(view.state);
+  const [state, setState] = useState<ViewState>(() => ({ ...view.state, ...alias?.patch }));
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [walk, setWalk] = useState<number | null>(null);
-  useEffect(() => { setState(view.state); setCollapsed(new Set()); setWalk(null); }, [viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setState({ ...view.state, ...alias?.patch }); setCollapsed(new Set()); setWalk(null); }, [rawKey, viewKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (patch: Partial<ViewState>) => setState((s) => ({ ...s, ...patch }));
-  const goView = (k: string) => { params.set("view", k); params.delete("q"); setParams(params); };
+  const goView = (k: string) => { params.set("view", k); params.delete("q"); setParams(params); setQ(""); };
   const dirty = JSON.stringify(state) !== JSON.stringify(view.state);
 
   // ---------- Page state ----------
-  const [q, setQ] = useState(() => params.get("q") ?? ""); // ?q= comes from the search palette
+  const [q, setQ] = useState(() => params.get("q") ?? ""); // ?q= comes from the search in the top bar
   const qParam = params.get("q");
   useEffect(() => { if (qParam !== null) setQ(qParam); }, [qParam]);
   const [sel, setSel] = useState<string | null>(null);
-  const [comfortable, setComfortable] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // ---------- Rows ----------
@@ -66,14 +64,14 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
     : state.scope === "all" ? [...ranked, ...delivered]
     : ranked;
   const text = q.trim().toLowerCase();
-  const filtered = scoped.filter(
-    (w) =>
-      (!text || [w.wo, w.customer, w.site].some((s) => s.toLowerCase().includes(text))) &&
-      (!state.eng.length || state.eng.includes(w.eng)) &&
-      (!state.type.length || state.type.includes(w.type)) &&
-      (!state.customer.length || state.customer.includes(w.customer)) &&
-      state.quick.every((k) => QUICK.find((x) => x.key === k)!.test(w)),
-  );
+  const passes = (w: RankedWO, skip?: "status" | QuickKey) =>
+    (!text || [w.wo, w.customer, w.site].some((s) => s.toLowerCase().includes(text))) &&
+    (!state.eng.length || state.eng.includes(w.eng)) &&
+    (!state.type.length || state.type.includes(w.type)) &&
+    (!state.customer.length || state.customer.includes(w.customer)) &&
+    (skip === "status" || !state.status.length || state.status.includes(bucketOf(w))) &&
+    state.quick.every((k) => k === skip || QUICK.find((x) => x.key === k)!.test(w));
+  const filtered = scoped.filter((w) => passes(w));
   const rows =
     state.sort === "due" ? [...filtered].sort((a, b) => Number(b.dueLate) - Number(a.dueLate) || dueKey(a.due) - dueKey(b.due))
     : state.sort === "days" ? [...filtered].sort((a, b) => b.days - a.days)
@@ -82,15 +80,24 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
   const grouped = state.group !== "none";
   const walkAt = walk === null ? null : Math.min(walk, groups.length - 1);
   const shownGroups = walkAt !== null && grouped ? [groups[walkAt]] : groups;
-  const jobCount = state.group === "waiting" ? groups.reduce((n, g) => n + g.rows.length, 0) : rows.length;
+
+  // Counts for the status strip (option C): every other filter applies, the status one does not.
+  const counts = useMemo(() => {
+    const c = Object.fromEntries(BUCKETS.map((b) => [b.key, 0])) as Record<Bucket, number>;
+    for (const w of scoped) if (passes(w, "status")) c[bucketOf(w)]++;
+    return c;
+  }, [scoped, state, text]); // eslint-disable-line react-hooks/exhaustive-deps
+  const quickCounts = useMemo(
+    () => Object.fromEntries(QUICK.map((f) => [f.key, scoped.filter((w) => passes(w, f.key) && f.test(w)).length])) as Record<QuickKey, number>,
+    [scoped, state, text], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const peek = sel ? [...ranked, ...delivered].find((w) => w.wo === sel) : undefined;
   const open = (id: string) => nav(woPath(id));
-  const anyFilter = !!text || state.eng.length + state.type.length + state.customer.length + state.quick.length > 0;
+  const anyFilter = !!text || state.eng.length + state.type.length + state.customer.length + state.status.length + state.quick.length > 0;
   const customers = [...new Set(scoped.map((w) => w.customer))].sort();
   const engOptions = [...ENGINEERS.map((p) => ({ key: p.initials, label: p.name })), { key: "", label: "Unassigned" }];
   const canDrag = state.sort === "priority" && state.scope !== "delivered";
-  const board = state.group === "engineer" && state.layout === "columns";
 
   // Keyboard: Esc closes the peek or ends the walk-through; ← → step through groups while walking.
   useEffect(() => {
@@ -123,18 +130,36 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
     goView(key);
     toast.show(`Saved “${label}”`);
   };
+  const updateView = () => {
+    const before = custom;
+    persist(custom.map((x) => (x.key === view.key ? { ...x, state } : x)));
+    toast.show(`Updated “${view.label}”`, () => persist(before));
+  };
   const deleteView = (v: ViewDef) => {
     const before = custom;
     persist(custom.filter((x) => x.key !== v.key));
-    goView(builtIn[0].key);
+    if (v.key === viewKey) goView(home);
     toast.show(`Deleted “${v.label}”`, () => persist(before));
+  };
+
+  const ctl: Ctl = {
+    register: !!register, views, viewKey, view, goView, state, set, dirty,
+    reset: () => { setState(view.state); setQ(""); },
+    startSave: () => setSaving(true), updateView, deleteView,
+    q, setQ,
+    engOptions, typeOptions: WO_TYPES.map((t) => ({ key: t, label: t })), customerOptions: customers.map((c) => ({ key: c, label: c })),
+    counts, quickCounts, total: scoped.filter((w) => passes(w, "status")).length,
+    anyFilter, clearFilters: () => { setQ(""); set({ eng: [], type: [], customer: [], status: [], quick: [] }); },
+    toggleQuick: (k) => set({ quick: toggle<QuickKey>(state.quick, k) }),
+    setGroup: (group) => { set({ group }); setWalk(null); setCollapsed(new Set()); },
+    canWalk: grouped && walk === null, startWalk: () => { setWalk(0); setCollapsed(new Set()); },
   };
 
   const groupMeta = (g: Group) => {
     if (g.kind === "engineer") return <EngineerLoad g={g} />;
-    if (g.kind === "waiting" && g.key !== "unassigned" && g.rows.length) {
+    if (g.kind === "status" && (g.key === "qc" || g.key === "customer") && g.rows.length) {
       const longest = Math.max(...g.rows.map((w) => w.days));
-      return <span className={cx("text-small", longest > 14 ? "font-bold text-danger" : "text-muted")}>longest {longest} d</span>;
+      return <span className={cx("text-small", longest > 14 ? "font-bold text-danger" : "text-muted")}>longest wait {longest} d</span>;
     }
     return null;
   };
@@ -144,17 +169,9 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
       <main className="min-w-0 flex-1 overflow-auto">
         <PageHeader
           title={register ? "Work orders" : "Schedule"}
-          meta={`${plural(jobCount, "job")} · ${view.hint}`}
+          meta={plural(rows.length, "job")}
           actions={
             <>
-              <Popover align="right" trigger={(t) => <Button size="sm" onClick={t}>{comfortable ? "Comfortable" : "Compact"} ▾</Button>}>
-                {(close) => (
-                  <>
-                    <MenuOption checked={!comfortable} onClick={() => { setComfortable(false); close(); }}>Compact</MenuOption>
-                    <MenuOption checked={comfortable} onClick={() => { setComfortable(true); close(); }}>Comfortable</MenuOption>
-                  </>
-                )}
-              </Popover>
               <Popover align="right" trigger={(t) => <Button size="sm" onClick={t}>Columns ▾</Button>}>
                 {() => (
                   <>
@@ -169,104 +186,7 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
             </>
           }
         >
-          {/* Views: built-in first, then saved ones */}
-          <div role="tablist" className="no-scrollbar flex items-center gap-0.5 overflow-x-auto border-b border-line">
-            {views.map((v) => {
-              const on = v.key === viewKey;
-              return (
-                <span key={v.key} className={cx("-mb-px flex flex-none items-center border-b-2", on ? "border-brand" : "border-transparent")}>
-                  <button
-                    role="tab"
-                    aria-selected={on}
-                    title={v.hint}
-                    onClick={() => goView(v.key)}
-                    className={cx("whitespace-nowrap px-3 py-2 text-body transition-colors", on ? "font-bold text-brand" : "font-medium text-slate hover:text-brand")}
-                  >
-                    {v.label}
-                    {v.custom && <span className="ml-1.5 text-label font-semibold normal-case tracking-normal text-muted">{v.shared ? "shared" : "mine"}</span>}
-                  </button>
-                  {v.custom && on && (
-                    <button aria-label={`Delete ${v.label}`} onClick={() => deleteView(v)} className="-ml-2 mr-1 rounded-full p-0.5 text-muted hover:bg-mist hover:text-danger">
-                      <X size={13} strokeWidth={2} />
-                    </button>
-                  )}
-                </span>
-              );
-            })}
-            <button onClick={() => setSaving(true)} className="flex-none whitespace-nowrap px-3 py-2 text-body text-muted hover:text-brand">+ Save view</button>
-          </div>
-
-          {/* Filters left; how to lay it out right */}
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Filter rows…"
-              aria-label="Filter rows by WO#, customer or site"
-              className={cx(
-                "h-7 w-[200px] rounded-input border bg-surface px-2.5 text-small text-ink placeholder:text-muted",
-                "focus:border-[1.5px] focus:border-brand focus:shadow-[0_0_0_3px_var(--success-bg)] focus:outline-none",
-                text ? "border-brand" : "border-line",
-              )}
-            />
-            <MultiFilter label="Engineer" options={engOptions} value={state.eng} onChange={(eng) => set({ eng })} />
-            <MultiFilter label="Type" options={WO_TYPES.map((t) => ({ key: t, label: t }))} value={state.type} onChange={(type) => set({ type })} />
-            <MultiFilter label="Customer" options={customers.map((c) => ({ key: c, label: c }))} value={state.customer} onChange={(customer) => set({ customer })} />
-            {state.quick.map((k) => (
-              <FilterChip key={k} active onClick={() => set({ quick: state.quick.filter((x) => x !== k) })}>{QUICK.find((x) => x.key === k)!.label} ✕</FilterChip>
-            ))}
-            <Popover trigger={(t) => <FilterChip dashed onClick={t}>+ Filter</FilterChip>}>
-              {(close) => (
-                <>
-                  {QUICK.map((f) => (
-                    <MenuOption key={f.key} checked={state.quick.includes(f.key)} onClick={() => { set({ quick: toggle<QuickKey>(state.quick, f.key) }); close(); }}>{f.label}</MenuOption>
-                  ))}
-                </>
-              )}
-            </Popover>
-            {anyFilter && (
-              <button onClick={() => { setQ(""); set({ eng: [], type: [], customer: [], quick: [] }); }} className="text-small font-semibold text-brand hover:text-brand-dark">Clear filters</button>
-            )}
-
-            <span className="flex-1" />
-
-            {dirty && (
-              <span className="flex items-center gap-2 text-small">
-                <span className="text-muted">View changed</span>
-                <button onClick={() => setSaving(true)} className="font-semibold text-brand hover:text-brand-dark">Save as view</button>
-                <button onClick={() => setState(view.state)} className="font-semibold text-muted hover:text-ink">Reset</button>
-              </span>
-            )}
-            <Popover align="right" trigger={(t) => <FilterChip active={grouped} onClick={t}>Group: {GROUPS.find((g) => g.key === state.group)!.label} ▾</FilterChip>}>
-              {(close) => (
-                <>
-                  {GROUPS.map((g) => (
-                    <MenuOption key={g.key} checked={state.group === g.key} onClick={() => { set({ group: g.key }); setWalk(null); setCollapsed(new Set()); close(); }}>{g.label}</MenuOption>
-                  ))}
-                </>
-              )}
-            </Popover>
-            <Popover align="right" trigger={(t) => <FilterChip onClick={t}>Sort: {SORTS.find((s) => s.key === state.sort)!.label} ▾</FilterChip>}>
-              {(close) => (
-                <>
-                  {SORTS.map((s) => (
-                    <MenuOption key={s.key} checked={state.sort === s.key} onClick={() => { set({ sort: s.key }); close(); }}>{s.label}</MenuOption>
-                  ))}
-                </>
-              )}
-            </Popover>
-            {state.group === "engineer" && (
-              <Segmented
-                size="sm"
-                options={[{ key: "rows", label: "Rows" }, { key: "columns", label: "Columns" }] as { key: "rows" | "columns"; label: string }[]}
-                value={state.layout}
-                onChange={(layout) => { set({ layout }); setWalk(null); }}
-              />
-            )}
-            {grouped && !board && walk === null && (
-              <Button size="sm" variant="secondary" onClick={() => { setWalk(0); setCollapsed(new Set()); }}>Walk through ▸</Button>
-            )}
-          </div>
+          {bar === "menu" ? <BarMenu ctl={ctl} /> : bar === "smart" ? <BarSmart ctl={ctl} /> : <BarTabs ctl={ctl} />}
         </PageHeader>
 
         <div className="px-6 pb-6 pt-3">
@@ -280,34 +200,27 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
               onDone={() => setWalk(null)}
             />
           )}
-          {board ? (
-            <PlatesBoard groups={groups} sel={sel} onSelect={setSel} onOpen={open} />
-          ) : (
-            <ScheduleTable
-              groups={shownGroups}
-              look={look}
-              comfortable={comfortable}
-              cols={state.cols}
-              peekOpen={!!peek}
-              sel={sel}
-              onSelect={setSel}
-              onOpen={open}
-              canDrag={canDrag}
-              onReorder={reorder}
-              collapsed={walk !== null ? new Set() : collapsed}
-              onToggle={(k) => setCollapsed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
-              groupMeta={groupMeta}
-            />
-          )}
-          {rows.length === 0 && !board && (
+          <ScheduleTable
+            groups={shownGroups}
+            look="grid"
+            cols={state.cols}
+            peekOpen={!!peek}
+            sel={sel}
+            onSelect={setSel}
+            onOpen={open}
+            canDrag={canDrag}
+            onReorder={reorder}
+            collapsed={walk !== null ? new Set() : collapsed}
+            onToggle={(k) => setCollapsed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
+            groupMeta={groupMeta}
+          />
+          {rows.length === 0 && (
             <div className="px-3 py-6 text-center text-muted">{anyFilter ? "No jobs match these filters." : state.scope === "mine" ? "Nothing in your queue." : "No jobs in this view."}</div>
           )}
           <div className="mt-2 flex-none text-small text-muted">
-            {board
-              ? "Drag a card to another engineer to reassign it. Click to peek, double-click to open."
-              : canDrag
-                ? "Drag ⋮⋮ to reorder; the app renumbers 1–N. Click a row to peek, double-click to open. Click a group header to fold it."
-                : "Click a row to peek, double-click to open."}
+            {canDrag
+              ? "Drag ⋮⋮ to reorder; the app renumbers 1–N. Click a row to peek, double-click to open. Click a group header to fold it."
+              : "Click a row to peek, double-click to open."}
           </div>
         </div>
       </main>
@@ -316,22 +229,6 @@ export function ScheduleList({ register, look = "grid" }: { register?: boolean; 
 
       <SaveViewDialog open={saving} onClose={() => setSaving(false)} onSave={saveView} suggested={dirty ? `${view.label} (mine)` : ""} />
     </div>
-  );
-}
-
-function MultiFilter({ label, options, value, onChange }: { label: string; options: { key: string; label: string }[]; value: string[]; onChange: (v: string[]) => void }) {
-  const names = value.map((k) => options.find((o) => o.key === k)?.label ?? k);
-  return (
-    <Popover trigger={(t) => <FilterChip active={value.length > 0} onClick={t}>{value.length ? `${label}: ${names.length > 2 ? `${names.length} picked` : names.join(", ")}` : label} ▾</FilterChip>}>
-      {() => (
-        <>
-          {options.map((o) => (
-            <MenuOption key={o.key || "none"} checked={value.includes(o.key)} onClick={() => onChange(toggle(value, o.key))}>{o.label}</MenuOption>
-          ))}
-          {value.length > 0 && <><MenuDivider /><MenuOption onClick={() => onChange([])}>Clear</MenuOption></>}
-        </>
-      )}
-    </Popover>
   );
 }
 
@@ -362,8 +259,8 @@ function SaveViewDialog({ open, onClose, onSave, suggested }: { open: boolean; o
     <Dialog
       open={open}
       onClose={onClose}
-      title="Save this view"
-      subtitle={<span className="text-small text-muted">Keeps the filters, grouping, sort, layout and columns you have now.</span>}
+      title="Save as a view"
+      subtitle={<span className="text-small text-muted">A view remembers the filters, grouping, sort and columns you have on screen now, so you can come back to them in one click.</span>}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

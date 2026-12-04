@@ -1,26 +1,27 @@
-// The Schedule's views (N56/N57): each view holds its filters, grouping, layout, sort and columns.
+// The Schedule's views (N56/N57): each view holds its filters, grouping, sort and columns.
+// 2026-12-04 review: compact only (no density setting), Plates cut, Waiting on replaced by grouping by status;
+// Due soon and Stuck are filters, not views.
 // Built-in views ship with the app; anyone can save their own (personal, or shared with the team).
 import type { WorkOrder } from "@/mock/data";
 import type { RankedWO } from "@/features/work-order/store";
 import { ENGINEERS, personName } from "@/features/work-order/data";
-import { STAGE_LABELS } from "@/ui";
+import { STAGE_LABELS, type Holder } from "@/ui";
 
-export type GroupKey = "none" | "engineer" | "waiting" | "customer" | "type" | "stage";
+export type GroupKey = "none" | "engineer" | "status" | "customer" | "type" | "stage";
 export type SortKey = "priority" | "due" | "days";
 export type Scope = "active" | "mine" | "delivered" | "all";
-export type Layout = "rows" | "columns";
 export type QuickKey = "overdue" | "due14" | "stuck" | "missing" | "unassigned";
 export type ColKey = "type" | "eng" | "qc" | "stage" | "days" | "due" | "next" | "note" | "hours";
 
 export interface ViewState {
   scope: Scope;
   group: GroupKey;
-  layout: Layout;
   sort: SortKey;
   cols: ColKey[];
   eng: string[];
   type: string[];
   customer: string[];
+  status: Bucket[];
   quick: QuickKey[];
 }
 
@@ -35,20 +36,26 @@ export const ALL_COLS: { key: ColKey; label: string }[] = [
 const DEFAULT_COLS: ColKey[] = ["type", "eng", "stage", "days", "due", "next", "note"];
 const WITH_QC: ColKey[] = ["type", "eng", "qc", "stage", "days", "due", "next", "note"];
 
-const base: ViewState = { scope: "active", group: "none", layout: "rows", sort: "priority", cols: DEFAULT_COLS, eng: [], type: [], customer: [], quick: [] };
+const base: ViewState = { scope: "active", group: "none", sort: "priority", cols: DEFAULT_COLS, eng: [], type: [], customer: [], status: [], quick: [] };
 const v = (s: Partial<ViewState>): ViewState => ({ ...base, ...s });
 
 export const SCHEDULE_VIEWS: ViewDef[] = [
   { key: "call", label: "Morning call", state: v({}), hint: "Every active job, top priority first. The Eng Sched." },
   { key: "engineer", label: "By engineer", state: v({ group: "engineer" }), hint: "What's on each engineer's plate, in priority order." },
-  { key: "plates", label: "Plates", state: v({ group: "engineer", layout: "columns" }), hint: "One column per engineer. Drag a card to reassign it." },
-  { key: "waiting", label: "Waiting on", state: v({ group: "waiting", cols: WITH_QC }), hint: "What's blocked, by the action it needs: assign it, nudge QC, chase the customer." },
+  { key: "status", label: "By status", state: v({ group: "status", cols: WITH_QC }), hint: "Every active job grouped by where it is: ready to start, in progress, QC, customer, field, on hold." },
   { key: "mine", label: "My queue", state: v({ scope: "mine", cols: WITH_QC }), hint: "Jobs where you're the engineer or QC." },
-  { key: "due", label: "Due soon", state: v({ quick: ["due14"], sort: "due" }), hint: "Overdue or due in the next 14 days, soonest first." },
-  { key: "stuck", label: "Stuck", state: v({ quick: ["stuck"], sort: "days" }), hint: "More than 14 days in the same status, longest first." },
 ];
-/** Old links (Home tiles) still land somewhere sensible. */
-export const VIEW_ALIASES: Record<string, string> = { unassigned: "waiting", qc: "waiting", customer: "waiting" };
+/** Old links (Home tiles, retired views) land on a view with a filter applied on top. */
+export const VIEW_ALIASES: Record<string, { view: string; patch?: Partial<ViewState> }> = {
+  plates: { view: "engineer" },
+  waiting: { view: "status" },
+  unassigned: { view: "call", patch: { quick: ["unassigned"] } },
+  qc: { view: "status", patch: { status: ["qc"] } },
+  customer: { view: "status", patch: { status: ["customer"] } },
+  overdue: { view: "call", patch: { quick: ["overdue"], sort: "due" } },
+  due: { view: "call", patch: { quick: ["due14"], sort: "due" } },
+  stuck: { view: "call", patch: { quick: ["stuck"], sort: "days" } },
+};
 
 export const REGISTER_VIEWS: ViewDef[] = [
   { key: "all", label: "All WOs", state: v({ scope: "all" }), hint: "Every work order: active by priority, then delivered." },
@@ -59,8 +66,8 @@ export const REGISTER_VIEWS: ViewDef[] = [
 
 export const QUICK: { key: QuickKey; label: string; test: (w: WorkOrder) => boolean }[] = [
   { key: "overdue", label: "Overdue", test: (w) => w.dueLate },
-  { key: "due14", label: "Due in 14 days", test: (w) => w.dueLate || dueKey(w.due) <= dueKey("Dec 16") },
-  { key: "stuck", label: "Over 14 days in status", test: (w) => w.days > 14 },
+  { key: "due14", label: "Due soon (14 days)", test: (w) => w.dueLate || dueKey(w.due) <= dueKey("Dec 16") },
+  { key: "stuck", label: "Stuck (14+ days in status)", test: (w) => w.days > 14 },
   { key: "missing", label: "Missing info", test: (w) => w.flag === "missing" },
   { key: "unassigned", label: "Unassigned", test: (w) => !w.eng },
 ];
@@ -91,6 +98,43 @@ export function statusKind(status: string): StatusKind {
   return "Work";
 }
 
+// ---------- Status groups (Jack, 2026-12-04: "everything broken down into what's waiting, what's QC, what's in progress") ----------
+export type Bucket = "ready" | "progress" | "qc" | "customer" | "field" | "hold" | "done";
+export const BUCKETS: { key: Bucket; label: string; holder: Holder; hint: string }[] = [
+  { key: "ready", label: "Ready to start", holder: "None", hint: "Handed off and waiting to be picked up: Request Received, Ready for …, Waiting for Processing" },
+  { key: "progress", label: "In progress", holder: "Urban", hint: "An engineer is working it" },
+  { key: "qc", label: "QC", holder: "QC", hint: "Waiting for QC or in QC" },
+  { key: "customer", label: "Waiting on customer", holder: "Customer", hint: "The customer has the ball" },
+  { key: "field", label: "In the field", holder: "Field", hint: "Scheduled or deployed" },
+  { key: "hold", label: "On hold", holder: "None", hint: "Put on hold" },
+  { key: "done", label: "Delivered", holder: "Billing", hint: "Delivered, not closed" },
+];
+/** Which status group a job is in. Built on the status kinds in 03 plus who has the ball. */
+export function bucketOf(w: WorkOrder): Bucket {
+  if (w.flag === "hold") return "hold";
+  if (w.status === "Delivered" || w.status === "Closed") return "done";
+  const k = statusKind(w.status);
+  if (k === "Customer") return "customer";
+  if (w.holder === "QC") return "qc";
+  if (k === "Field") return "field";
+  if (k === "Queue") return "ready";
+  return "progress";
+}
+
+const GROUP_WORDS: Record<GroupKey, string> = { none: "", engineer: "engineer", status: "status", customer: "customer", type: "WO type", stage: "stage" };
+const SORT_WORDS: Record<SortKey, string> = { priority: "priority order", due: "soonest due first", days: "longest in status first" };
+const SCOPE_WORDS: Record<Scope, string> = { active: "Active jobs", mine: "My jobs", delivered: "Delivered", all: "All WOs" };
+/** A view in words, for the view menu and the "this view is" line: "Active jobs · grouped by engineer · priority order". */
+export function describe(s: ViewState): string {
+  const f: string[] = [];
+  if (s.eng.length) f.push(`engineer: ${s.eng.map((e) => (e ? e : "unassigned")).join(", ")}`);
+  if (s.type.length) f.push(`type: ${s.type.join(", ")}`);
+  if (s.customer.length) f.push(`customer: ${s.customer.length > 1 ? `${s.customer.length} picked` : s.customer[0]}`);
+  if (s.status.length) f.push(`status: ${s.status.map((b) => BUCKETS.find((x) => x.key === b)!.label).join(", ")}`);
+  for (const k of s.quick) f.push(QUICK.find((x) => x.key === k)!.label.toLowerCase());
+  return [SCOPE_WORDS[s.scope] + (f.length ? `, ${f.join(", ")}` : ""), s.group !== "none" ? `grouped by ${GROUP_WORDS[s.group]}` : "", SORT_WORDS[s.sort]].filter(Boolean).join(" · ");
+}
+
 export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
   if (group === "none") return [{ key: "all", label: "", rows, kind: "none" }];
   if (group === "engineer") {
@@ -102,18 +146,13 @@ export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
     for (const ini of [...new Set(other.map((w) => w.eng))]) out.push({ key: ini, label: personName(ini), initials: ini, rows: other.filter((w) => w.eng === ini), kind: "engineer" });
     return out;
   }
-  if (group === "waiting") {
+  if (group === "status") {
     const longest = (a: RankedWO, b: RankedWO) => b.days - a.days;
-    // By the status kind in 03. Field and Billing are left out on purpose (D170).
-    const live = rows.filter((w) => w.flag !== "hold");
-    const kind = (w: RankedWO) => statusKind(w.status);
-    return [
-      // One group per action on the call: assign it, nudge QC, chase the customer.
-      // Assigned jobs that haven't started are on that engineer's plate (By engineer), not here.
-      { key: "unassigned", label: "Needs an engineer", rows: live.filter((w) => !w.eng), kind: "waiting" },
-      { key: "qc", label: "With QC", rows: live.filter((w) => w.eng && w.holder === "QC").sort(longest), kind: "waiting" },
-      { key: "customer", label: "Waiting on the customer", rows: live.filter((w) => w.eng && kind(w) === "Customer").sort(longest), kind: "waiting" },
-    ];
+    return BUCKETS.map((b) => {
+      const list = rows.filter((w) => bucketOf(w) === b.key);
+      // Waiting on someone else: longest wait first. Urban's own work stays in priority order.
+      return { key: b.key, label: b.label, rows: b.key === "qc" || b.key === "customer" ? [...list].sort(longest) : list, kind: "status" as const };
+    }).filter((g) => g.rows.length);
   }
   const keyOf = (w: RankedWO) =>
     group === "customer" ? w.customer : group === "type" ? w.type : STAGE_LABELS[Math.max(0, w.stages.indexOf("current"))];
@@ -125,7 +164,10 @@ export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
 const STORE = "schedule-views-v1";
 export function loadCustom(register: boolean): ViewDef[] {
   try {
-    return (JSON.parse(localStorage.getItem(STORE) ?? "[]") as (ViewDef & { register?: boolean })[]).filter((x) => !!x.register === register);
+    // Views saved before 2026-12-04 may still say group "waiting" or lack the status filter.
+    return (JSON.parse(localStorage.getItem(STORE) ?? "[]") as (ViewDef & { register?: boolean })[])
+      .filter((x) => !!x.register === register)
+      .map((x) => ({ ...x, state: { ...base, ...x.state, group: (x.state.group as string) === "waiting" ? "status" : x.state.group } }));
   } catch { return []; }
 }
 export function saveCustom(register: boolean, list: ViewDef[]) {

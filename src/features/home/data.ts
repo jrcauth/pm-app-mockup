@@ -45,12 +45,12 @@ export const TIMEONLY_RECENT = [
 // ---------- Manager / super user ----------
 export const ACTIVE_JOBS_LABEL = "18 active jobs";
 
-export type ScheduleView = "unassigned" | "call" | "qc" | "customer";
+export type ScheduleView = "unassigned" | "overdue" | "due" | "stuck" | "qc" | "customer";
 export const MANAGER_TILES: { label: string; n: number; tone?: "danger" | Holder; cta: string; view: ScheduleView }[] = [
   { label: "Unassigned", n: 2, cta: "Assign", view: "unassigned" },
-  { label: "Overdue", n: 1, tone: "danger", cta: "View", view: "call" },
-  { label: "Due in 14 days", n: 9, cta: "View", view: "call" },
-  { label: "Stuck > 14 d", n: 4, cta: "View", view: "call" },
+  { label: "Overdue", n: 1, tone: "danger", cta: "View", view: "overdue" },
+  { label: "Due in 14 days", n: 9, cta: "View", view: "due" },
+  { label: "Stuck > 14 d", n: 4, cta: "View", view: "stuck" },
   { label: "With QC", n: 2, tone: "QC", cta: "View", view: "qc" },
   { label: "With customer", n: 3, tone: "Customer", cta: "View", view: "customer" },
 ];
