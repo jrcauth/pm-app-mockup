@@ -7,7 +7,7 @@ import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { Bookmark, ChevronDown, ListFilter, Search, X } from "lucide-react";
 import { Button, FilterChip, Popover, cx, holderTone } from "@/ui";
 import { MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
-import { BUCKETS, QUICK, describe, type Bucket, type GroupKey, type QuickKey, type SortKey, type ViewDef, type ViewState } from "./model";
+import { BUCKETS, QUICK, describe, sortWords, type Bucket, type GroupKey, type QuickKey, type ViewDef, type ViewState } from "./model";
 
 type Opt = { key: string; label: string };
 export interface Ctl {
@@ -40,9 +40,6 @@ export interface Ctl {
 const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "none", label: "No grouping" }, { key: "engineer", label: "Engineer" }, { key: "status", label: "Status" },
   { key: "customer", label: "Customer" }, { key: "type", label: "WO type" }, { key: "stage", label: "Stage" },
-];
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "priority", label: "Priority" }, { key: "due", label: "Client due, soonest" }, { key: "days", label: "Days in status, longest" },
 ];
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const bucketOpts = (ctl: Ctl) => BUCKETS.filter((b) => b.key !== "done" || ctl.register).map((b) => ({ key: b.key, label: b.label }));
@@ -121,15 +118,36 @@ function GroupSort({ ctl }: { ctl: Ctl }) {
           </>
         )}
       </Popover>
-      <Popover align="right" trigger={(t) => <FilterChip onClick={t}>Sort: {SORTS.find((s) => s.key === state.sort)!.label} ▾</FilterChip>}>
-        {(close) => (
-          <>
-            {SORTS.map((s) => (
-              <MenuOption key={s.key} checked={state.sort === s.key} onClick={() => { ctl.set({ sort: s.key }); close(); }}>{s.label}</MenuOption>
-            ))}
-          </>
-        )}
-      </Popover>
+      {/* Sorting is done by clicking a column heading; this chip only shows when a heading sort is on. */}
+      {state.sort !== "priority" && (
+        <FilterChip active onClick={() => ctl.set({ sort: "priority" })}>{sortWords(state.sort).replace(/^./, (c) => c.toUpperCase())} ✕</FilterChip>
+      )}
+    </>
+  );
+}
+
+/**
+ * Option A's filter row: only the filters that are on, each with ✕. Filters are set from the ▾ on a column
+ * heading, like Excel, so there is no row of filter buttons to choose from up here.
+ */
+function ActiveFilters({ ctl }: { ctl: Ctl }) {
+  const { state, set } = ctl;
+  const name = (opts: Opt[], k: string) => opts.find((o) => o.key === k)?.label ?? k;
+  const chips: { label: string; remove: () => void }[] = [
+    ...(ctl.q ? [{ label: `Search “${ctl.q}”`, remove: () => ctl.setQ("") }] : []),
+    ...(state.eng.length ? [{ label: `Engineer: ${state.eng.map((k) => name(ctl.engOptions, k)).join(", ")}`, remove: () => set({ eng: [] }) }] : []),
+    ...(state.type.length ? [{ label: `Type: ${state.type.join(", ")}`, remove: () => set({ type: [] }) }] : []),
+    ...(state.customer.length ? [{ label: `Customer: ${state.customer.length > 2 ? `${state.customer.length} picked` : state.customer.join(", ")}`, remove: () => set({ customer: [] }) }] : []),
+    ...(state.status.length ? [{ label: `Status: ${state.status.map((b) => BUCKETS.find((x) => x.key === b)!.label).join(", ")}`, remove: () => set({ status: [] }) }] : []),
+    ...state.quick.map((k) => ({ label: QUICK.find((x) => x.key === k)!.label, remove: () => ctl.toggleQuick(k) })),
+  ];
+  if (!chips.length) {
+    return <span className="text-small text-muted">Click a column heading to sort it. Hover a heading and click its ▾ to filter.</span>;
+  }
+  return (
+    <>
+      {chips.map((c) => <FilterChip key={c.label} active onClick={c.remove}>{c.label} ✕</FilterChip>)}
+      {chips.length > 1 && <button onClick={ctl.clearFilters} className="text-small font-semibold text-brand hover:text-brand-dark">Clear all</button>}
     </>
   );
 }
@@ -250,8 +268,8 @@ export function BarTabs({ ctl }: { ctl: Ctl }) {
           <span className="text-muted">{edited ? "Showing" : "This view shows"}</span>
           <span className="font-semibold text-ink">{describe(ctl.state)}{ctl.q && ` · matching “${ctl.q}”`}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Filters ctl={ctl} withSearchChip />
+        <div className="flex min-h-[26px] flex-wrap items-center gap-2">
+          <ActiveFilters ctl={ctl} />
           <span className="flex-1" />
           <GroupSort ctl={ctl} />
           <span className="mx-0.5 h-5 w-px bg-line-strong" />

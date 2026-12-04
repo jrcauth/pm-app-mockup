@@ -9,7 +9,9 @@ import { patchWO, useWorkOrders, type RankedWO } from "@/features/work-order/sto
 import { DueMenu, HoldMenu, PersonCell, useCan } from "@/features/work-order/Editors";
 import { fieldValue, useFieldEdits, type FieldKey } from "@/features/work-order/fields";
 import { StatusPicker } from "@/features/work-order/StatusPicker";
-import { BUCKETS, WEEK_HOURS, type ColKey, type Group } from "./model";
+import { BUCKETS, WEEK_HOURS, parseSort, type ColKey, type Group, type SortKey } from "./model";
+import { nextSort } from "./sorting";
+import { ArrowDown, ArrowUp, ChevronDown as Caret, Filter } from "lucide-react";
 
 export type Look = "clean" | "grid";
 
@@ -18,7 +20,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 // Column widths. "grid" is the spreadsheet look: wider cells because each has its own padding and border.
 const W: Record<Look, Record<string, string>> = {
   clean: { handle: "16px", pr: "24px", wo: "92px", type: "44px", cs: "minmax(0,1.7fr)", eng: "28px", qc: "28px", stage: "86px", status: "minmax(0,1.4fr)", days: "40px", due: "58px", next: "150px", hours: "48px", note: "minmax(0,1.2fr)" },
-  grid: { handle: "22px", pr: "34px", wo: "100px", type: "52px", cs: "minmax(0,1.7fr)", eng: "40px", qc: "40px", stage: "98px", status: "minmax(0,1.4fr)", days: "52px", due: "66px", next: "164px", hours: "60px", note: "minmax(0,1.2fr)" },
+  grid: { handle: "22px", pr: "34px", wo: "100px", type: "60px", cs: "minmax(0,1.7fr)", eng: "52px", qc: "50px", stage: "98px", status: "minmax(0,1.4fr)", days: "62px", due: "78px", next: "164px", hours: "60px", note: "minmax(0,1.2fr)" },
 };
 
 const HEAD: Record<string, string> = {
@@ -35,7 +37,14 @@ const FIELD_KEYS = new Set<string>(["industry", "phase", "contact", "scope", "cr
 /** Interactive cells: a click there edits, it does not select the row. */
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
-export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onOpen, canDrag, onReorder, collapsed, onToggle, groupMeta }: {
+/** A heading's filter: the options to tick, and whether any is on. Built by the list from the view's filters. */
+export interface HeadFilter {
+  sections: { title?: string; options: { key: string; label: string; checked: boolean; toggle: () => void }[] }[];
+  active: boolean;
+  clear: () => void;
+}
+
+export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onOpen, canDrag, onReorder, collapsed, onToggle, groupMeta, sort, onSort, filterFor }: {
   groups: Group[];
   look: Look;
   cols: ColKey[];
@@ -48,6 +57,9 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
   collapsed: Set<string>;
   onToggle: (key: string) => void;
   groupMeta?: (g: Group) => ReactNode;
+  sort: SortKey;
+  onSort: (s: SortKey) => void;
+  filterFor: (col: string) => HeadFilter | undefined;
 }) {
   const { moveNext } = useActions();
   const can = useCan();
@@ -142,7 +154,11 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
             grid ? "h-7 border-line-strong" : "h-8 gap-x-2.5 border-line px-3",
           )}
         >
-          {keys.map((k) => <span key={k} className={cellCls(k)}>{HEAD[k]}</span>)}
+          {keys.map((k) => (
+            <span key={k} className={cellCls(k)}>
+              {k === "handle" || k === "menu" ? null : <HeadCell k={k} sort={sort} onSort={onSort} filter={filterFor(k)} />}
+            </span>
+          ))}
         </div>
 
         {groups.map((g) => {
@@ -207,6 +223,63 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
         })}
       </div>
     </div>
+  );
+}
+
+/**
+ * A column heading. Click the name to sort (↑, ↓, back to priority), like Excel. Where the column can be
+ * filtered, ▾ opens the filter: the values to tick, plus the sort choices. A filtered heading turns green.
+ */
+function HeadCell({ k, sort, onSort, filter }: { k: string; sort: SortKey; onSort: (s: SortKey) => void; filter?: HeadFilter }) {
+  const p = parseSort(sort);
+  const col = (k === "pr" ? "priority" : k) as ColKey | "wo" | "priority";
+  const on = p.col === col || (k === "pr" && p.col === "priority");
+  const right = RIGHT.has(k);
+  const name = (
+    <button
+      type="button"
+      onClick={() => onSort(k === "pr" ? "priority" : nextSort(sort, col as ColKey | "wo"))}
+      title={k === "pr" ? "Back to priority order" : `Sort by ${HEAD[k] || k}`}
+      className={cx("flex min-w-0 items-center gap-0.5 uppercase tracking-[.06em] hover:text-ink", on && k !== "pr" ? "text-ink" : "", filter?.active && "text-brand")}
+    >
+      <span className="truncate">{HEAD[k]}</span>
+      {on && k !== "pr" && (p.dir === "asc" ? <ArrowUp size={11} strokeWidth={2.5} className="flex-none" /> : <ArrowDown size={11} strokeWidth={2.5} className="flex-none" />)}
+    </button>
+  );
+  if (!filter) return <span className={cx("flex w-full min-w-0", right && "justify-end")}>{name}</span>;
+  // The ▾ sits over the edge of the heading and shows on hover, so narrow headings keep their names. A filtered heading keeps it.
+  return (
+    <span className={cx("group/h relative flex w-full min-w-0 items-center", right && "justify-end", filter.active && (right ? "pl-4" : "pr-4"))}>
+      {name}
+      <FloatingMenu
+        width={230}
+        trigger={(t, open) => (
+          <button type="button" onClick={t} aria-label={`Filter ${HEAD[k]}`} title={`Filter ${HEAD[k]}`}
+            className={cx(
+              "absolute top-1/2 flex -translate-y-1/2 rounded-[3px] p-px",
+              right ? "left-0" : "right-0",
+              filter.active ? "bg-brand text-white" : cx("bg-sunken text-muted hover:bg-surface hover:text-ink", open ? "opacity-100" : "opacity-0 group-hover/h:opacity-100"),
+            )}>
+            {filter.active ? <Filter size={10} strokeWidth={2.5} /> : <Caret size={12} strokeWidth={2.25} />}
+          </button>
+        )}
+      >
+        {(close) => (
+          <>
+            <MenuOption onClick={() => { onSort(`${col}:asc` as SortKey); close(); }} checked={on && p.dir === "asc"}>Sort ↑</MenuOption>
+            <MenuOption onClick={() => { onSort(`${col}:desc` as SortKey); close(); }} checked={on && p.dir === "desc"}>Sort ↓</MenuOption>
+            {filter.sections.map((sec, i) => (
+              <div key={i}>
+                <MenuDivider />
+                {sec.title && <MenuGroup>{sec.title}</MenuGroup>}
+                {sec.options.map((o) => <MenuOption key={o.key || "none"} checked={o.checked} onClick={o.toggle}>{o.label}</MenuOption>)}
+              </div>
+            ))}
+            {filter.active && <><MenuDivider /><MenuOption onClick={() => { filter.clear(); close(); }}>Clear filter</MenuOption></>}
+          </>
+        )}
+      </FloatingMenu>
+    </span>
   );
 }
 

@@ -8,10 +8,11 @@ import { rank, setOrder, useWOState, useWorkOrders, type RankedWO } from "@/feat
 import { WOPeek } from "@/features/work-order/WOPeek";
 import { woPath } from "@/features/work-order/WorkOrderPage";
 import {
-  BUCKETS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, bucketOf, dueKey, groupRows, loadCustom, saveCustom,
+  BUCKETS, QUICK, REGISTER_VIEWS, SCHEDULE_VIEWS, VIEW_ALIASES, bucketOf, groupRows, loadCustom, saveCustom,
   settingsOf, type Bucket, type Group, type QuickKey, type ViewDef, type ViewState,
 } from "./model";
-import { EngineerLoad, ScheduleTable } from "./ScheduleTable";
+import { EngineerLoad, ScheduleTable, type HeadFilter } from "./ScheduleTable";
+import { sortRows } from "./sorting";
 import { ColumnsMenu } from "./ColumnsMenu";
 import { useCan } from "@/features/work-order/Editors";
 import { BarMenu, BarSmart, BarTabs, type Ctl } from "./Toolbars";
@@ -71,10 +72,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
     (skip === "status" || !state.status.length || state.status.includes(bucketOf(w))) &&
     state.quick.every((k) => k === skip || QUICK.find((x) => x.key === k)!.test(w));
   const filtered = scoped.filter((w) => passes(w));
-  const rows =
-    state.sort === "due" ? [...filtered].sort((a, b) => Number(b.dueLate) - Number(a.dueLate) || dueKey(a.due) - dueKey(b.due))
-    : state.sort === "days" ? [...filtered].sort((a, b) => b.days - a.days)
-    : filtered;
+  const rows = sortRows(filtered, state.sort);
   const groups = useMemo(() => groupRows(rows, state.group), [rows, state.group]);
 
   // Counts for the status strip (option C): every other filter applies, the status one does not.
@@ -150,6 +148,31 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
     setGroup: (group) => { set({ group }); setCollapsed(new Set()); },
   };
 
+  // Filters live in the column headings, like Excel's filter arrows (Jack, 2026-12-04). Each heading filters what it shows.
+  const pick = <K extends string>(list: K[], k: K, apply: (v: K[]) => void) => () => apply(toggle(list, k));
+  const quickOpt = (k: QuickKey) => ({ key: k, label: QUICK.find((x) => x.key === k)!.label, checked: state.quick.includes(k), toggle: () => ctl.toggleQuick(k) });
+  const filterFor = (col: string): HeadFilter | undefined => {
+    const list = (options: { key: string; label: string }[], value: string[], apply: (v: string[]) => void, title?: string) => ({
+      title, options: options.map((o) => ({ ...o, checked: value.includes(o.key), toggle: pick(value, o.key, apply) })),
+    });
+    switch (col) {
+      case "eng": return { sections: [list(engOptions, state.eng, (eng) => set({ eng }))], active: state.eng.length > 0, clear: () => set({ eng: [] }) };
+      case "type": return { sections: [list(ctl.typeOptions, state.type, (type) => set({ type }))], active: state.type.length > 0, clear: () => set({ type: [] }) };
+      case "cs": return { sections: [list(ctl.customerOptions, state.customer, (customer) => set({ customer }), "Customer")], active: state.customer.length > 0, clear: () => set({ customer: [] }) };
+      case "status": return {
+        sections: [
+          list(BUCKETS.filter((b) => b.key !== "done" || register).map((b) => ({ key: b.key, label: b.label })), state.status, (st) => set({ status: st as Bucket[] }), "Status"),
+          { title: "Flags", options: [quickOpt("missing")] },
+        ],
+        active: state.status.length > 0 || state.quick.includes("missing"),
+        clear: () => set({ status: [], quick: state.quick.filter((k) => k !== "missing") }),
+      };
+      case "due": return { sections: [{ options: [quickOpt("overdue"), quickOpt("due14")] }], active: state.quick.includes("overdue") || state.quick.includes("due14"), clear: () => set({ quick: state.quick.filter((k) => k !== "overdue" && k !== "due14") }) };
+      case "days": return { sections: [{ options: [quickOpt("stuck")] }], active: state.quick.includes("stuck"), clear: () => set({ quick: state.quick.filter((k) => k !== "stuck") }) };
+      default: return undefined;
+    }
+  };
+
   const groupMeta = (g: Group) => {
     if (g.kind === "engineer") return <EngineerLoad g={g} />;
     if (g.kind === "status" && (g.key === "qc" || g.key === "customer") && g.rows.length) {
@@ -189,6 +212,9 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
             collapsed={collapsed}
             onToggle={(k) => setCollapsed((c) => { const n = new Set(c); if (n.has(k)) n.delete(k); else n.add(k); return n; })}
             groupMeta={groupMeta}
+            sort={state.sort}
+            onSort={(sort) => set({ sort })}
+            filterFor={filterFor}
           />
           {rows.length === 0 && (
             <div className="px-3 py-6 text-center text-muted">{anyFilter ? "No jobs match these filters." : state.scope === "mine" ? "Nothing in your queue." : "No jobs in this view."}</div>

@@ -8,7 +8,8 @@ import { ENGINEERS, personName } from "@/features/work-order/data";
 import { STAGE_LABELS, type Holder } from "@/ui";
 
 export type GroupKey = "none" | "engineer" | "status" | "customer" | "type" | "stage";
-export type SortKey = "priority" | "due" | "days";
+/** "priority" (the dragged order), or a column and a direction: "due:asc", "days:desc" … (click a heading to sort). */
+export type SortKey = "priority" | `${ColKey | "wo"}:${"asc" | "desc"}`;
 export type Scope = "active" | "mine" | "delivered" | "all";
 export type QuickKey = "overdue" | "due14" | "stuck" | "missing" | "unassigned";
 export type ColKey =
@@ -63,16 +64,16 @@ export const VIEW_ALIASES: Record<string, { view: string; patch?: Partial<ViewSt
   unassigned: { view: "call", patch: { quick: ["unassigned"] } },
   qc: { view: "status", patch: { status: ["qc"] } },
   customer: { view: "status", patch: { status: ["customer"] } },
-  overdue: { view: "call", patch: { quick: ["overdue"], sort: "due" } },
-  due: { view: "call", patch: { quick: ["due14"], sort: "due" } },
-  stuck: { view: "call", patch: { quick: ["stuck"], sort: "days" } },
+  overdue: { view: "call", patch: { quick: ["overdue"], sort: "due:asc" } },
+  due: { view: "call", patch: { quick: ["due14"], sort: "due:asc" } },
+  stuck: { view: "call", patch: { quick: ["stuck"], sort: "days:desc" } },
 };
 
 export const REGISTER_VIEWS: ViewDef[] = [
   { key: "all", label: "All WOs", state: v({ scope: "all" }), hint: "Every work order: active by priority, then delivered." },
   { key: "active", label: "Active", state: v({}), hint: "Every job not yet delivered." },
   { key: "unassigned", label: "Unassigned", state: v({ quick: ["unassigned"] }), hint: "No engineer yet." },
-  { key: "billing", label: "Billing queue", state: v({ scope: "delivered", sort: "days", cols: ["type", "cs", "eng", "status", "days", "note", "hours"] }), hint: "Delivered, longest since delivery first." },
+  { key: "billing", label: "Billing queue", state: v({ scope: "delivered", sort: "days:desc", cols: ["type", "cs", "eng", "status", "days", "note", "hours"] }), hint: "Delivered, longest since delivery first." },
 ];
 
 export const QUICK: { key: QuickKey; label: string; test: (w: WorkOrder) => boolean }[] = [
@@ -133,7 +134,18 @@ export function bucketOf(w: WorkOrder): Bucket {
 }
 
 const GROUP_WORDS: Record<GroupKey, string> = { none: "", engineer: "engineer", status: "status", customer: "customer", type: "WO type", stage: "stage" };
-const SORT_WORDS: Record<SortKey, string> = { priority: "priority order", due: "soonest due first", days: "longest in status first" };
+export function parseSort(s: string): { col: ColKey | "wo" | "priority"; dir: "asc" | "desc" } {
+  if (s === "due") return { col: "due", dir: "asc" }; // views saved before headings sorted
+  if (s === "days") return { col: "days", dir: "desc" };
+  const [col, dir] = s.split(":");
+  return col && dir ? { col: col as ColKey | "wo", dir: dir === "desc" ? "desc" : "asc" } : { col: "priority", dir: "asc" };
+}
+export const colLabel = (k: string) => (k === "wo" ? "WO#" : ALL_COLS.find((c) => c.key === k)?.label ?? k);
+/** "priority order", "sorted by Client due ↑". */
+export function sortWords(s: string) {
+  const p = parseSort(s);
+  return p.col === "priority" ? "priority order" : `sorted by ${colLabel(p.col)} ${p.dir === "asc" ? "↑" : "↓"}`;
+}
 const SCOPE_WORDS: Record<Scope, string> = { active: "Active jobs", mine: "My jobs", delivered: "Delivered", all: "All WOs" };
 /** A view in words, for the view menu and the "this view is" line: "Active jobs · grouped by engineer · priority order". */
 export function describe(s: ViewState): string {
@@ -143,7 +155,7 @@ export function describe(s: ViewState): string {
   if (s.customer.length) f.push(`customer: ${s.customer.length > 1 ? `${s.customer.length} picked` : s.customer[0]}`);
   if (s.status.length) f.push(`status: ${s.status.map((b) => BUCKETS.find((x) => x.key === b)!.label).join(", ")}`);
   for (const k of s.quick) f.push(QUICK.find((x) => x.key === k)!.label.toLowerCase());
-  return [SCOPE_WORDS[s.scope] + (f.length ? `, ${f.join(", ")}` : ""), s.group !== "none" ? `grouped by ${GROUP_WORDS[s.group]}` : "", SORT_WORDS[s.sort]].filter(Boolean).join(" · ");
+  return [SCOPE_WORDS[s.scope] + (f.length ? `, ${f.join(", ")}` : ""), s.group !== "none" ? `grouped by ${GROUP_WORDS[s.group]}` : "", sortWords(s.sort)].filter(Boolean).join(" · ");
 }
 
 /** What a view keeps, line by line, for the Save box: "Filters: Engineer Maya Kim · Type NMP", "Group: Status" … */
@@ -159,7 +171,7 @@ export function settingsOf(s: ViewState): { label: string; value: string }[] {
     { label: "Jobs", value: SCOPE_WORDS[s.scope] },
     { label: "Filters", value: f.length ? f.join(" · ") : "None" },
     { label: "Group", value: s.group === "none" ? "No grouping" : GROUP_WORDS[s.group].replace(/^./, (c) => c.toUpperCase()) },
-    { label: "Sort", value: SORT_WORDS[s.sort].replace(/^./, (c) => c.toUpperCase()) },
+    { label: "Sort", value: sortWords(s.sort).replace(/^./, (c) => c.toUpperCase()) },
     { label: "Columns", value: cols.join(", ") },
   ];
 }
@@ -189,6 +201,11 @@ export function groupRows(rows: RankedWO[], group: GroupKey): Group[] {
   return order.map((k) => ({ key: k, label: k, rows: rows.filter((w) => keyOf(w) === k), kind: group })).filter((g) => g.rows.length);
 }
 
+function normSort(s: string): SortKey {
+  const p = parseSort(s ?? "priority");
+  return p.col === "priority" ? "priority" : `${p.col}:${p.dir}`;
+}
+
 /** Views saved before columns could move had no Customer — site or Status entry: put them back in their old place. */
 function withFixed(cols: ColKey[]): ColKey[] {
   const out = [...cols];
@@ -204,7 +221,7 @@ export function loadCustom(register: boolean): ViewDef[] {
     // Views saved before 2026-12-04 may still say group "waiting" or lack the status filter.
     return (JSON.parse(localStorage.getItem(STORE) ?? "[]") as (ViewDef & { register?: boolean })[])
       .filter((x) => !!x.register === register)
-      .map((x) => ({ ...x, state: { ...base, ...x.state, group: (x.state.group as string) === "waiting" ? "status" : x.state.group, cols: withFixed(x.state.cols ?? base.cols) } }));
+      .map((x) => ({ ...x, state: { ...base, ...x.state, group: (x.state.group as string) === "waiting" ? "status" : x.state.group, cols: withFixed(x.state.cols ?? base.cols), sort: normSort(x.state.sort) } }));
   } catch { return []; }
 }
 export function saveCustom(register: boolean, list: ViewDef[]) {
