@@ -1,8 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { usePersona } from "@/app/mockup";
-import { useActions } from "@/app/actions";
-import { Button, NextStepButton, StatusPill, TypeTag } from "@/ui";
+import { Button, StatusPill, TypeTag } from "@/ui";
 import { customerSite, findWO, MY_WEEK, prioritised, type WorkOrder } from "@/mock/data";
+import { NextSteps } from "@/features/work-order/NextSteps";
 import { ENGINEER_WEEK, SENT_BACK, WAITING_WOS } from "./data";
 import { dueClass, Greeting, HolderChip, HomeBody, ListCard, ListRow, WeekPaceCard } from "./parts";
 
@@ -13,7 +13,6 @@ const sumHours = (groups: typeof MY_WEEK) =>
 export function EngineerHome() {
   const me = usePersona();
   const nav = useNavigate();
-  const { moveNext } = useActions();
   const open = (w: WorkOrder) => nav(`/wo/${encodeURIComponent(w.wo)}`);
 
   const wo = sumHours(MY_WEEK.filter((g) => g.wo !== "General"));
@@ -48,7 +47,7 @@ export function EngineerHome() {
                   </span>
                 </div>
               </div>
-              {w.next && <NextStepButton label={w.next} onClick={() => moveNext(w)} />}
+              <NextSteps w={w} variant="cell" />
             </ListRow>
           ))}
         </ListCard>

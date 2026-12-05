@@ -95,19 +95,24 @@ export function TimesheetPill({ state }: { state: TimesheetState }) {
 }
 
 // The only button inside a table row (Bible §07, §09b). Primary variant is used in the peek panel and WO header.
-export function NextStepButton({ label, onClick, primary }: { label: string; onClick?: (e: MouseEvent) => void; primary?: boolean }) {
+// A way back (a QC return, customer comments) is marked ↩ and drawn plain, so the forward step stays the obvious one (N82).
+export function NextStepButton({ label, onClick, primary, back, title }: { label: string; onClick?: (e: MouseEvent) => void; primary?: boolean; back?: boolean; title?: string }) {
   return (
     <button
       type="button"
+      title={title}
       onClick={(e) => { e.stopPropagation(); onClick?.(e); }}
       className={cx(
-        "inline-flex max-w-[148px] flex-none items-center overflow-hidden whitespace-nowrap rounded-full font-semibold transition-colors",
-        primary
-          ? "h-7 bg-brand px-3.5 text-small text-white hover:bg-brand-dark"
-          : "h-6 border border-brand bg-surface px-2.5 text-small text-brand hover:bg-brand-tint",
+        "inline-flex flex-none items-center overflow-hidden whitespace-nowrap rounded-full font-semibold transition-colors",
+        primary ? "max-w-[200px]" : "max-w-[148px]",
+        back
+          ? cx("border border-line-strong bg-surface text-small text-slate hover:border-ink hover:text-ink", primary ? "h-7 px-3.5" : "h-6 px-2.5")
+          : primary
+            ? "h-7 bg-brand px-3.5 text-small text-white hover:bg-brand-dark"
+            : "h-6 border border-brand bg-surface px-2.5 text-small text-brand hover:bg-brand-tint",
       )}
     >
-      <span className="ellipsis">{label} →</span>
+      <span className="ellipsis">{back ? `↩ ${label}` : `${label} →`}</span>
     </button>
   );
 }

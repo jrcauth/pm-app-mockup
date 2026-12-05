@@ -1,11 +1,11 @@
 import type { WorkOrder } from "@/mock/data";
-import { useActions } from "@/app/actions";
-import { Button, Flag, NextStepButton, PanelSection, PeekPanel, StageTrack, TypeTag } from "@/ui";
+import { Button, Flag, PanelSection, PeekPanel, StageTrack, TypeTag } from "@/ui";
 import { personName } from "./data";
 import { HoldMenu, InlineField, useCan, WOFacts } from "./Editors";
 import { FIELDS, fieldValue, isLocked, neededBy, showsOn, useFieldEdits } from "./fields";
 import { NotesFeed } from "./NotesFeed";
 import { StatusPicker } from "./StatusPicker";
+import { NextSteps } from "./NextSteps";
 
 /** Header meta shared by the peek panel and the WO page (read-only text; WOFacts is the editable version). */
 export function woMeta(w: WorkOrder & { priority?: string }) {
@@ -22,7 +22,6 @@ export function woMeta(w: WorkOrder & { priority?: string }) {
 // Peek panel: 420 px, right of the list. The same quick edits as the list (status, engineer, QC, due, hold),
 // plus a comment and any missing field. Everything else shows read-only; Open ↗ for the full page (D180).
 export function WOPeek({ w, onClose, onOpen }: { w: WorkOrder & { priority?: string }; onClose: () => void; onOpen: () => void }) {
-  const { moveNext } = useActions();
   const can = useCan();
   const e = useFieldEdits();
   const held = w.flag === "hold";
@@ -43,7 +42,7 @@ export function WOPeek({ w, onClose, onOpen }: { w: WorkOrder & { priority?: str
           <span className="text-ink">{w.customer} — {w.site}</span>
           <div className="flex items-center gap-2">
             <StatusPicker w={w} />
-            {w.next && !held && <NextStepButton primary label={w.next} onClick={() => moveNext(w)} />}
+            <NextSteps w={w} />
             {can.fields && !locked && (
               <span className="ml-auto">
                 <HoldMenu w={w} trigger={(t) => <Button size="sm" onClick={t}>{held ? "Take off hold" : "Put on hold"}</Button>} />

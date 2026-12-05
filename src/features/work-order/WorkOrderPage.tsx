@@ -1,18 +1,18 @@
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { WorkOrder } from "@/mock/data";
-import { useActions } from "@/app/actions";
 import { usePersona } from "@/app/mockup";
 import { Page } from "@/app/Shell";
 import {
-  Button, EmptyState, Flag, NextStepButton, SideTabs, TextArea, TimesheetPill, TypeTag, cx, holderTone, useToast, type TabItem,
+  Button, EmptyState, Flag, SideTabs, TextArea, TimesheetPill, TypeTag, cx, holderTone, useToast, type TabItem,
 } from "@/ui";
 import {
-  ambientFor, billingCommentFor, changeLogFor, hoursByTask, invoicesFor, milestonesFor, timeFor,
+  ambientFor, billingCommentFor, changeLogFor, roundsFor, hoursByTask, invoicesFor, milestonesFor, timeFor,
   type Invoice, type Milestone,
 } from "./data";
 import { NotesFeed } from "./NotesFeed";
 import { CancelWODialog, StatusPicker } from "./StatusPicker";
+import { NextSteps } from "./NextSteps";
 import { useWorkOrder, type RankedWO } from "./store";
 import { HoldMenu, InlineField, useCan, WOFacts } from "./Editors";
 import { FIELDS, fieldValue, isLocked, neededBy, showsOn, useFieldEdits, type FieldDef } from "./fields";
@@ -74,7 +74,6 @@ export function WorkOrderPage() {
 
 // ---------- Header ----------
 function WOHeader({ w, back }: { w: RankedWO; back: { label: string; to: string } }) {
-  const { moveNext } = useActions();
   const toast = useToast();
   const [cancelling, setCancelling] = useState(false);
   const can = useCan();
@@ -114,7 +113,7 @@ function WOHeader({ w, back }: { w: RankedWO; back: { label: string; to: string 
       <div className="flex flex-wrap items-center gap-[22px]">
         <div className="flex items-center gap-2">
           <StatusPicker w={w} />
-          {w.next && !held && <NextStepButton primary label={w.next} onClick={() => moveNext(w)} />}
+          <NextSteps w={w} />
         </div>
         <WOFacts w={w} />
       </div>
@@ -422,20 +421,38 @@ function BillingTab({ w, initial }: { w: RankedWO; initial: Invoice[] }) {
 const LOG_COLS = "grid-cols-[130px_minmax(0,1fr)_110px_minmax(0,1fr)]";
 
 function LogTab({ w }: { w: RankedWO }) {
+  const rounds = roundsFor(w);
   return (
-    <div className="max-w-[960px] overflow-hidden rounded-card border border-line bg-surface">
+    <div className="flex max-w-[960px] flex-col gap-3">
+    {rounds.length > 0 && (
+      // N85: the back-and-forth at a glance, one card per loop. The full history is below.
+      <div className="flex flex-wrap gap-2.5">
+        {rounds.map((r) => {
+          const t = holderTone(r.holder);
+          return (
+            <div key={r.title} className="flex items-center gap-2.5 rounded-card border border-line bg-surface px-3.5 py-2.5">
+              <i className="h-2 w-2 flex-none rounded-full" style={{ background: t.dot ?? t.fg }} />
+              <b className="text-ink">{r.title}</b>
+              <span className="text-small text-muted">{r.rounds} {r.rounds === 1 ? "round" : "rounds"} · {r.days} days</span>
+            </div>
+          );
+        })}
+      </div>
+    )}
+    <div className="overflow-hidden rounded-card border border-line bg-surface">
       <div className={cx(headRow, LOG_COLS)}>
         <span>When</span><span>Change</span><span>Who</span><span>Note</span>
       </div>
       {changeLogFor(w).map((e, i) => (
         <div key={i} className={cx("grid min-h-[34px] items-center gap-2.5 border-b border-sunken px-4 py-1 last:border-b-0", LOG_COLS)}>
           <span>{e.when}</span>
-          <span className="text-ink">{e.what}</span>
+          <span className="text-ink">{e.back && <span title="Sent back" className="mr-1 font-bold text-slate">↩</span>}{e.what}</span>
           <span>{e.who}</span>
           <span className="text-small text-muted">{e.note}</span>
         </div>
       ))}
-      <div className="px-4 py-2.5 text-small text-muted">Append-only. Nothing here can be edited or removed.</div>
+      <div className="px-4 py-2.5 text-small text-muted">Append-only. Nothing here can be edited or removed. ↩ marks a move back.</div>
+    </div>
     </div>
   );
 }

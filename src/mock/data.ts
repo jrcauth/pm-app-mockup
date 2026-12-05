@@ -27,6 +27,10 @@ export interface WorkOrder {
   /** A field the next move needs, so the status dialog opens (N50, N51). */
   dialogField: string;
   hours: number;
+  /** Visits to the current loop's 'In X QC' status (N84); the chip shows from 2. */
+  qcRound?: number;
+  /** Customer rounds on this job: 1 + each time the customer sent it back (N84); the chip shows from 2. */
+  custRound?: number;
 }
 
 const ST: Record<string, StageState> = { d: "done", c: "current", u: "upcoming", n: "na" };
@@ -34,13 +38,13 @@ const stages = (s: string) => s.split("").map((c) => ST[c]);
 
 type Row = [string, WoType, string, string, string, string, string, string, Holder, number, string, boolean, string, string, WoFlag, string, string, number];
 const ROWS: Row[] = [
-  ["E260398", "AMB", "Mesa Midstream", "CS-3", "MK", "BJ", "ddnnc", "Report Edits", "Urban", 2, "Dec 3", true, "Delivered", "Edits back from QC; sending Thu", "", "", "", 41.5],
+  ["E260398", "AMB", "Mesa Midstream", "CS-3", "MK", "BJ", "ddnnc", "Report Edits", "Urban", 2, "Dec 3", true, "Draft Review", "Edits back from QC; draft to customer Thu", "", "", "", 41.5],
   ["E260412", "NMP", "Ridgeline Energy", "Pad 14", "MK", "BJ", "dncuu", "Modeling", "Urban", 6, "Dec 9", false, "Model QC", "Waiting on wall heights from customer", "", "AMB · Deployed", "", 31.5],
   ["E260383", "NMP", "Cobalt Data Center", "Bldg 1", "DP", "VR", "dncuu", "Waiting for Model QC", "QC", 15, "Dec 12", false, "In Model QC", "Handed to QC 11/17", "", "", "", 38],
   ["E260401", "NIA", "Sagebrush Midstream", "Station 4", "SL", "BJ", "cnuuu", "Waiting on Customer: Info", "Customer", 16, "Dec 15", false, "Ready for Modeling", "2nd follow-up sent 11/28", "missing", "", "", 9.5],
   ["E260390", "AMB", "Mesa Midstream", "CS-1", "DP", "BJ", "dcnnu", "Deployed", "Field", 4, "Dec 19", false, "Waiting for Processing", "3 monitors · weekend study", "", "", "Actual pickup date", 14],
   ["E260405", "SIG", "Sagebrush Midstream", "Unit 7", "DP", "VR", "dcunu", "Processing", "Urban", 1, "Dec 18", false, "Processing QC", "PIX4D run started", "", "", "", 22],
-  ["E260386", "NMP", "Ridgeline Energy", "Pad 11", "MK", "BJ", "dndcu", "Waiting on Customer: Prelim Approval", "Customer", 9, "Dec 14", false, "Ready for Report", "Wall layouts sent 11/23", "", "", "", 46],
+  ["E260386", "NMP", "Ridgeline Energy", "Pad 11", "MK", "BJ", "dndcu", "Waiting on Customer: Prelim Approval", "Customer", 9, "Dec 14", false, "Ready for Report", "Second wall layout sent 11/23", "", "", "", 46],
   ["E260392", "AMB", "Juniper Basin Energy", "Well 22", "AR", "BJ", "ddnnc", "In Report QC", "QC", 1, "Dec 11", false, "Report Edits", "", "", "", "", 33],
   ["E260413", "AMB", "Ridgeline Energy", "Pad 14 ambient", "SL", "BJ", "dcnnu", "Deployed", "Field", 3, "Dec 22", false, "Waiting for Processing", "Ambient for E260412", "", "", "Actual pickup date", 11],
   ["E260377 R2", "NMP", "Ridgeline Energy", "Pad 9", "MK", "", "cnuuu", "Request Received", "Urban", 0, "—", false, "Start", "Customer moved the pad", "rev", "", "", 0],
@@ -70,8 +74,7 @@ const STATUS_INFO: Record<string, { holder: Holder; stage: number; next: (t: WoT
   "Ready for Modeling": { holder: "Urban", stage: 2, next: () => "Modeling" },
   Modeling: { holder: "Urban", stage: 2, next: () => "Model QC" },
   "Waiting for Model QC": { holder: "QC", stage: 2, next: () => "In Model QC" },
-  "In Model QC": { holder: "QC", stage: 2, next: (t) => (["NMP", "NIA"].includes(t) ? "Prelim Results Draft" : "Writing Report") },
-  "Prelim Results Draft": { holder: "Urban", stage: 3, next: () => "Prelim Results QC" },
+  "In Model QC": { holder: "QC", stage: 2, next: () => "Model Edits" },
   "Waiting on Customer: Prelim Approval": { holder: "Customer", stage: 3, next: () => "Ready for Report" },
   Scheduled: { holder: "Field", stage: 1, next: () => "Deployed", ask: "Actual deploy date" },
   Deployed: { holder: "Field", stage: 1, next: () => "Waiting for Processing", ask: "Actual pickup date" },
@@ -82,7 +85,9 @@ const STATUS_INFO: Record<string, { holder: Holder; stage: number; next: (t: WoT
   "Ready for Report": { holder: "Urban", stage: 4, next: () => "Writing Report" },
   "Waiting for Report QC": { holder: "QC", stage: 4, next: () => "In Report QC" },
   "In Report QC": { holder: "QC", stage: 4, next: () => "Report Edits" },
-  "Report Edits": { holder: "Urban", stage: 4, next: () => "Delivered" },
+  "Report Edits": { holder: "Urban", stage: 4, next: () => "Draft Review" },
+  "Model Edits": { holder: "Urban", stage: 2, next: (t) => (["NMP", "NIA"].includes(t) ? "Prelim QC" : "Writing Report") },
+  "Waiting on Customer: Draft Review": { holder: "Customer", stage: 4, next: () => "Delivered" },
 };
 const STAGES_USED: Record<WoType, number[]> = { AMB: [0, 1, 4], NMP: [0, 2, 3, 4], NIA: [0, 2, 3, 4], SIG: [0, 1, 2, 4], CM: [0, 1], CR: [0, 1, 4], Other: [0] };
 
@@ -93,7 +98,7 @@ const EXTRA: Extra[] = [
   ["E260408", "NMP", "Peak Gas Operating", "Site 9", "DP", "BJ", "Modeling", 3, "Dec 10", false, "Barrier option B"],
   ["E260409", "NIA", "Cobalt Data Center", "Bldg 3", "AR", "VR", "Ready for Modeling", 4, "Dec 17", false, "Info complete 11/28"],
   ["E260403", "AMB", "Juniper Basin Energy", "Well 25", "TW", "BJ", "Writing Report", 2, "Dec 8", false, ""],
-  ["E260399", "NMP", "Sagebrush Midstream", "Station 2", "SL", "BJ", "Prelim Results Draft", 1, "Dec 11", false, "Two receptor options"],
+  ["E260399", "NMP", "Sagebrush Midstream", "Station 2", "SL", "BJ", "Model Edits", 1, "Dec 11", false, "Drafting prelim results, two receptor options"],
   ["E260396", "AMB", "Ridgeline Energy", "Pad 12", "AR", "BJ", "Waiting for Processing QC", 2, "Dec 9", false, "Wind data gap Sat flagged"],
   ["E260394", "SIG", "Peak Gas Operating", "Site 3", "DP", "VR", "In Model QC", 3, "Dec 7", false, ""],
   ["E260391", "NMP", "Mesa Midstream", "CS-2", "MK", "BJ", "Writing Report", 4, "Nov 30", true, "Customer moved the date up"],
@@ -112,7 +117,19 @@ const EXTRA: Extra[] = [
   ["E260367", "CR", "Juniper Basin Energy", "Well 9", "TW", "VR", "Waiting on Customer: Info", 26, "—", false, "No reply since 11/6"],
   ["E260364", "NMP", "Mesa Midstream", "CS-8", "SL", "BJ", "Waiting for Report QC", 4, "Dec 9", false, "Handed to QC 11/28"],
   ["E260362", "AMB", "Ridgeline Energy", "Pad 3", "DP", "BJ", "Waiting on Surface Permission", 15, "Jan 15", false, "Landowner hasn't signed"],
+  ["E260357", "AMB", "Peak Gas Operating", "Site 2", "AR", "BJ", "Waiting on Customer: Draft Review", 6, "Dec 10", false, "Draft sent 11/26"],
+  ["E260359", "NIA", "Mesa Midstream", "CS-9", "MK", "VR", "Report Edits", 1, "Dec 8", false, "Customer comments on the draft back 12/1"],
 ];
+
+/** Sample back-and-forth (N84): QC rounds on the current loop, customer rounds on the job. */
+const ROUNDS: Record<string, Pick<WorkOrder, "qcRound" | "custRound">> = {
+  E260374: { qcRound: 2 },
+  E260396: { qcRound: 1 },
+  E260386: { custRound: 2 },
+  E260359: { qcRound: 1, custRound: 2 },
+  E260357: { qcRound: 1, custRound: 1 },
+  E260382: { qcRound: 3 },
+};
 
 const EXTRA_WOS: WorkOrder[] = EXTRA.map(([wo, type, customer, site, eng, qc, status, days, due, dueLate, note], i) => {
   const info = STATUS_INFO[status];
@@ -126,7 +143,9 @@ const EXTRA_WOS: WorkOrder[] = EXTRA.map(([wo, type, customer, site, eng, qc, st
 });
 
 // Every open job has a next step; a new one's is "Start", and the status box asks for the engineer (D171).
-export const WORK_ORDERS: WorkOrder[] = [...HANDED_OFF, ...EXTRA_WOS].map((w) => (w.status === "Request Received" && !w.next ? { ...w, next: "Start" } : w));
+export const WORK_ORDERS: WorkOrder[] = [...HANDED_OFF, ...EXTRA_WOS]
+  .map((w) => (w.status === "Request Received" && !w.next ? { ...w, next: "Start" } : w))
+  .map((w) => ({ ...w, ...ROUNDS[w.wo] }));
 
 export const customerSite = (w: WorkOrder) => `${w.customer} — ${w.site}`;
 export const findWO = (id: string | undefined) => WORK_ORDERS.find((w) => w.wo === id);

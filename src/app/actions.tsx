@@ -3,7 +3,7 @@ import type { WorkOrder } from "@/mock/data";
 import { useToast } from "@/ui";
 import { StatusChangeDialog } from "@/features/work-orders/StatusChangeDialog";
 import { NewWorkOrderDialog } from "@/features/work-orders/NewWorkOrderDialog";
-import { applyMove, personName, targetOf } from "@/features/work-order/data";
+import { applyMove, moveKind, personName, sentBackBy, targetOf } from "@/features/work-order/data";
 import { patchWO } from "@/features/work-order/store";
 
 // App-wide actions any screen can call: move a WO (next step, or any status from the picker), open New WO.
@@ -31,9 +31,11 @@ export function ActionsProvider({ children }: { children: ReactNode }) {
         onClose={() => setMoving(null)}
         onConfirm={(w, r) => {
           setMoving(null);
-          const undo = patchWO(w.wo, applyMove(w, r.to, r.eng, r.qc));
+          const back = moveKind(w, r.to) === "back";
+          const by = sentBackBy(w);
+          const undo = patchWO(w.wo, { ...applyMove(w, r.to, r.eng, r.qc), ...(r.note ? { note: r.note } : {}) });
           const handoff = r.eng !== w.eng ? ` · now with ${personName(r.eng)}` : "";
-          toast.show(`Moved ${w.wo} to ${r.to}${handoff}`, undo);
+          toast.show(back ? `Sent ${w.wo} back to ${r.to}${by ? ` (${by})` : ""}${handoff}` : `Moved ${w.wo} to ${r.to}${handoff}`, undo);
         }}
       />
       <NewWorkOrderDialog open={newOpen} onClose={() => setNewOpen(false)} onCreate={(id, another) => { if (!another) setNewOpen(false); toast.show(`Created ${id} · in Unassigned`); }} />

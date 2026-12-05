@@ -1,9 +1,9 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { WorkOrder } from "@/mock/data";
 import { Button, Dialog, Field, StatusPill, TextInput, cx } from "@/ui";
-import { ENGINEERS, PEOPLE_QC, holderOf, milestoneOf, neededFor, skippedBetween } from "@/features/work-order/data";
+import { ENGINEERS, PEOPLE_QC, holderOf, loopOf, milestoneOf, moveKind, neededFor, sentBackBy, skippedBetween } from "@/features/work-order/data";
 
-export interface MoveResult { to: string; eng: string; qc: string; date: string }
+export interface MoveResult { to: string; eng: string; qc: string; date: string; note: string }
 
 const TODAY_ISO = "2026-12-02"; // the mock-up's "today"
 /** D115: deploy and pickup dates are the days it happened, typed by hand, never assumed from the click. */
@@ -26,6 +26,7 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
   const [skips, setSkips] = useState<Record<string, { na?: boolean; d?: string }>>({});
   const [fields, setFields] = useState<Record<string, string>>({});
   const [tried, setTried] = useState(false);
+  const [note, setNote] = useState("");
   useEffect(() => {
     if (!wo) return;
     setDate(typed ? "" : TODAY_ISO);
@@ -34,6 +35,7 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
     setSkips({});
     setFields({});
     setTried(false);
+    setNote("");
   }, [wo, to, typed]);
   if (!wo) return null;
 
@@ -50,7 +52,17 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
   };
   const ok = !errors.date && !errors.eng && !errors.qc && !errors.skips && !errors.fields;
   const allNA = () => setSkips(Object.fromEntries(skipped.map((s) => [s.status, { na: true }])));
-  const confirm = () => { if (ok) onConfirm(wo, { to, eng, qc, date }); else setTried(true); };
+  const confirm = () => { if (ok) onConfirm(wo, { to, eng, qc, date, note }); else setTried(true); };
+  // N83: a move back says who sent it and which round it starts; a clean QC pass says what it stamps (D191).
+  const kind = moveKind(wo, to);
+  const by = sentBackBy(wo);
+  const nextQc = (wo.qcRound ?? 1) + 1;
+  const backText =
+    by === "QC" ? `Sent back by QC. The next review is ${loopOf(to)} QC round ${nextQc}.`
+    : by ? `Sent back by the customer: customer round ${(wo.custRound ?? 1) + 1}.`
+    : holderOf(to) === "QC" ? `Back to QC: ${loopOf(to)} QC round ${nextQc}.`
+    : "Moving back to an earlier status.";
+  const edits = kind === "pass" ? `${loopOf(wo.status)} Edits` : "";
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !["TEXTAREA", "BUTTON", "SELECT"].includes((e.target as HTMLElement).tagName)) { e.preventDefault(); confirm(); }
   };
@@ -76,6 +88,16 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
       }
     >
       <div onKeyDown={onKey} className="flex flex-col gap-3.5">
+        {kind === "back" && (
+          <div className="rounded-input border border-wheat-line bg-wheat px-3 py-2 text-small text-body">
+            <b className="text-ink">{backText}</b> Milestones keep their first dates.
+          </div>
+        )}
+        {kind === "pass" && (
+          <div className="rounded-input bg-canvas px-3 py-2 text-small text-body">
+            <b className="text-ink">Passed with no edits.</b> Skips {edits}; “{milestoneOf(edits)}” is stamped with this date.
+          </div>
+        )}
         <Field
           label={typed ?? milestoneOf(to)}
           required
@@ -148,7 +170,7 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
           </div>
         )}
 
-        <TextInput placeholder="Note (optional, goes to the feed)" />
+        <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder={kind === "back" ? "What needs changing? (optional, goes to the feed)" : "Note (optional, goes to the feed)"} />
       </div>
     </Dialog>
   );

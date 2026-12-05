@@ -1,14 +1,14 @@
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { WorkOrder } from "@/mock/data";
-import { useActions } from "@/app/actions";
-import { Avatar, Checkbox, Flag, NextStepButton, StageTrack, TypeTag, cx, holderTone, useToast, type FlagKind } from "@/ui";
+import { Avatar, Checkbox, Flag, StageTrack, TypeTag, cx, holderTone, useToast, type FlagKind } from "@/ui";
 import { ENGINEERS, STARTED_STATUS, nextAfterStart } from "@/features/work-order/data";
 import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
 import { patchWO, useWorkOrders, type RankedWO } from "@/features/work-order/store";
 import { DueMenu, HoldMenu, PersonCell, useCan } from "@/features/work-order/Editors";
 import { fieldValue, useFieldEdits, type FieldKey } from "@/features/work-order/fields";
 import { StatusPicker } from "@/features/work-order/StatusPicker";
+import { NextSteps } from "@/features/work-order/NextSteps";
 import { BUCKETS, WEEK_HOURS, parseSort, type ColKey, type Group, type SortKey } from "./model";
 import { nextSort } from "./sorting";
 import { ArrowDown, ArrowUp, ChevronDown as Caret, Filter } from "lucide-react";
@@ -61,7 +61,6 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
   onSort: (s: SortKey) => void;
   filterFor: (col: string) => HeadFilter | undefined;
 }) {
-  const { moveNext } = useActions();
   const can = useCan();
   const edits = useFieldEdits();
   const [dragOver, setDragOver] = useState<string | null>(null);
@@ -136,7 +135,7 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
         const v = fieldValue(w, k as FieldKey, edits);
         return [k, <span key={k} className={cx("truncate", v ? "text-ink" : "text-muted")} title={v}>{v || "—"}</span>];
       })),
-      next: w.next && !held ? <NextStepButton label={w.next} onClick={() => moveNext(w)} /> : null,
+      next: <span onClick={stop} className="min-w-0"><NextSteps w={w} variant="cell" /></span>,
       hours: <span>{w.hours || "—"}</span>,
       note: <span className="truncate text-small text-muted">{w.note}</span>,
     };

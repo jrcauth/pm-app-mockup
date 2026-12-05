@@ -2,30 +2,38 @@ import { useState } from "react";
 import type { WorkOrder } from "@/mock/data";
 import { useActions } from "@/app/actions";
 import { Button, Dialog, Field, StatusPill, TextArea, holderTone, useToast, type Holder } from "@/ui";
-import { statusGroups } from "./data";
+import { statusGroups, waysOut } from "./data";
+import { RoundChips } from "./NextSteps";
 import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "./FloatingMenu";
 
 // StatusPill ▾ opens the grouped picker: Next, then by stage, then Put on hold and Cancel WO… (README component inventory).
 // Anyone can move a job (D56). Every pick opens the status change box (D171); a jump ahead asks about the skipped milestones (D132).
 export function StatusPicker({ w, size = "md" }: { w: WorkOrder; size?: "sm" | "md" }) {
   const toast = useToast();
-  const { moveNext, moveTo } = useActions();
+  const { moveTo } = useActions();
   const [cancelling, setCancelling] = useState(false);
   const held = w.flag === "hold";
   return (
     <>
       <FloatingMenu
         width={280}
-        trigger={(toggle) => <StatusPill status={w.status} holder={w.holder} size={size} picker onClick={toggle} />}
+        trigger={(toggle) => (
+          <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+            <StatusPill status={w.status} holder={w.holder} size={size} picker onClick={toggle} />
+            <RoundChips w={w} />
+          </span>
+        )}
       >
         {(close) => (
           <>
             {w.next && !held && (
               <>
                 <MenuGroup>Next</MenuGroup>
-                <MenuOption onClick={() => { close(); moveNext(w); }}>
-                  <span className="font-semibold text-brand">{w.next} →</span>
-                </MenuOption>
+                {waysOut(w).map((x) => (
+                  <MenuOption key={x.to + x.label} right={x.to} onClick={() => { close(); moveTo(w, x.to); }}>
+                    <span className={x.back ? "text-slate" : "font-semibold text-brand"}>{x.back ? `↩ ${x.label}` : `${x.label} →`}</span>
+                  </MenuOption>
+                ))}
                 <MenuDivider />
               </>
             )}
