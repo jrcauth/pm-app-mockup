@@ -20,7 +20,7 @@ import {
 } from "./week";
 
 // My time (README §6; C1–C8, N5, N60–N63; D177, D183). One cell is one entry: hours plus a note.
-// Add work order and + General open search boxes; Time off is a row of whole days.
+// Add work order and + General open search boxes; Time off is a row of hours by day (D203).
 
 /** Operations logs everything as General, with a class (D120). Made-up sample hours. */
 const OPS_WEEK: TimeGroup[] = [{ wo: "General", title: "", lines: [
@@ -49,7 +49,6 @@ const emptySheet = (timeOnly: boolean): Sheet => ({
 });
 
 const linkBtn = "font-semibold text-brand hover:underline";
-const kbd = "rounded-[4px] border border-line px-1.5 text-label font-normal tracking-normal text-muted";
 
 interface WoPickerState { start?: WorkOrder | null; query?: string }
 interface Sel { id: string; d: number }
@@ -178,20 +177,21 @@ function MyTime() {
   };
 
   // ----- time off -----
-  const saveOff = (days: number[], type: OffType, note: string) => {
+  // Time off is hours beside the day's work: it never clears or blocks what is logged that day (D203).
+  const saveOff = (days: number[], type: OffType, hours: number, note: string) => {
     const prev = sheetAt(offset);
-    const clears = isDayOff(type);
     setWeek((w) => ({
+      ...w,
       off: w.off.map((o, d) => (days.includes(d) ? type : o)),
+      offHours: (w.offHours ?? blankHours()).map((x, d) => (days.includes(d) ? hours : x)),
       offNotes: (w.offNotes ?? blankHours().map(() => "")).map((n, d) => (days.includes(d) ? note : n)),
-      groups: !clears ? w.groups : w.groups.map((g) => ({ ...g, lines: g.lines.map((l) => ({ ...l, hours: l.hours.map((h, d) => (days.includes(d) ? "" : h)) })) })),
     }));
     setOffDlg(null);
-    withUndo(`${type} on ${days.map((d) => heads[d]).join(", ")}`, prev);
+    withUndo(`${type}, ${hours} h on ${days.map((d) => heads[d]).join(", ")}`, prev);
   };
   const removeOff = (day: number) => {
     const prev = sheetAt(offset);
-    setWeek((w) => ({ ...w, off: w.off.map((o, d) => (d === day ? "" : o)) }));
+    setWeek((w) => ({ ...w, off: w.off.map((o, d) => (d === day ? "" : o)), offHours: (w.offHours ?? blankHours()).map((x, d) => (d === day ? "" : x)) }));
     setOffDlg(null);
     withUndo(`Removed time off on ${heads[day]}`, prev);
   };
@@ -202,7 +202,7 @@ function MyTime() {
     let n = 0;
     const groups = prev.week.groups.map((g) => ({ ...g, lines: [...g.lines] }));
     for (const lg of last.groups) {
-      if (lg.status === "Delivered") continue; // no new hours on Delivered work orders
+      if (lg.status === "Delivered" || lg.status === "Closed" || lg.status === "Cancelled") continue; // no new hours on Delivered work orders
       let g = groups.find((x) => x.wo === lg.wo);
       if (!g) {
         g = { wo: lg.wo, title: lg.title, status: lg.status, holder: lg.holder, lines: [] };
@@ -244,12 +244,18 @@ function MyTime() {
   const submit = () => {
     if (missing.length) {
       showMissing();
-      toast.show(`Add a note to ${missing.length === 1 ? "the General entry" : `the ${missing.length} General entries`} marked in yellow, then submit`);
+      toast.show(`Add a note to ${missing.length === 1 ? "the General entry" : `the ${missing.length} General entries`}, then submit`);
       return;
     }
     const prev = sheetAt(offset);
     put({ ...prev, state: "Submitted" });
     withUndo(`Submitted ${weekRange(offset)}`, prev);
+  };
+  // A submitted week can be taken back to fix it, until a manager approves it. After that the manager reopens it (D161).
+  const editWeek = () => {
+    const prev = sheetAt(offset);
+    put({ ...prev, state: "Draft" });
+    withUndo("Back to draft. Submit again when you're done", prev);
   };
 
   // ----- rows -----
@@ -299,19 +305,11 @@ function MyTime() {
   const toolbar = editable && (
     <div className="flex flex-wrap items-center gap-2.5">
       {canAddWO && (
-        <>
-          <Button variant="primary" icon={<Plus size={16} strokeWidth={2.25} />} onClick={() => setWoPicker({})}>Add work order</Button>
-          <span className="text-small text-muted">or press <kbd className={kbd}>/</kbd></span>
-        </>
+        <Button variant="primary" icon={<Plus size={16} strokeWidth={2.25} />} onClick={() => setWoPicker({})}>Add work order</Button>
       )}
       <Button variant={timeOnly ? "primary" : "neutral"} icon={<Plus size={15} strokeWidth={2} />} onClick={() => setGenOpen(true)}>General</Button>
       <Button variant="neutral" icon={<Plus size={15} strokeWidth={2} />} onClick={() => setOffDlg({ day: null })}>Time off</Button>
       <span className="ml-auto flex items-center gap-3">
-        {missing.length > 0 && (
-          <button type="button" onClick={showMissing} className="rounded-full border border-[color:var(--wheat-border)] bg-wheat px-2.5 py-1 text-small text-ink hover:brightness-95">
-            {missing.length} General {missing.length === 1 ? "entry needs" : "entries need"} a note · <b>Show</b>
-          </button>
-        )}
         <Button variant="ghost" onClick={copyLastWeek}>Copy last week's rows</Button>
       </span>
     </div>
@@ -349,8 +347,6 @@ function MyTime() {
     />
   );
 
-  const hint = "Click a cell, or type a number in it, to open the entry: hours with − / + and quick buttons, and the note. ‹ › in the box move to the next day.";
-
   return (
     <Page>
       <PageHeader
@@ -364,7 +360,9 @@ function MyTime() {
         actions={
           <>
             <PaceBar compact logged={b.total} wo={b.wo} general={b.general} />
-            <Button variant="primary" onClick={submit} disabled={!editable || b.total === 0}>Submit week</Button>
+            {state === "Submitted"
+              ? <Button variant="neutral" onClick={editWeek}>Edit week</Button>
+              : <Button variant="primary" onClick={submit} disabled={!editable || b.total === 0}>Submit week</Button>}
           </>
         }
       />
@@ -377,20 +375,13 @@ function MyTime() {
           heads={heads}
           today={offset === 0 ? 2 : -1}
           readOnly={!editable}
-          groupHint={(g) => (isGeneral(g) ? "Only for work with no work order · a note is required" : null)}
           addTask={editable ? addTask : undefined}
           lineActions={(_, gi, li) => lineMenu(gi, li)}
           footer={footer}
           onCellOpen={(c, key) => openNote(c, key)}
           onOffClick={(d) => setOffDlg({ day: d })}
         />
-        <div className="pb-4 text-small text-muted">
-          {editable
-            ? `${hint} Notes are optional on WO time and required on General.`
-            : state === "Approved"
-              ? "This week is approved and locked. A manager can reopen it with a reason. Hover an entry to see its note."
-              : "This week is submitted. Your approver can send it back if something needs fixing. Hover an entry to see its note."}
-        </div>
+        <div className="pb-4" />
       </div>
       {editors}
 
@@ -416,6 +407,7 @@ function MyTime() {
         open={!!offDlg}
         heads={heads}
         off={week.off}
+        offHours={week.offHours}
         offNotes={week.offNotes}
         day={offDlg?.day}
         onSave={saveOff}

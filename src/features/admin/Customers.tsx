@@ -34,7 +34,7 @@ export function CustomersTab({ dupes, setDupes, customers, setCustomers }: {
     <>
       {dupes.length > 0 && (
         <WheatCard
-          title={<span className="label-caps text-[color:var(--holder-customer-fg)]">Possible duplicates · {dupes.length}</span>}
+          title={<span className="label-caps">Possible duplicates · {dupes.length}</span>}
         >
           <div className="flex flex-col gap-2.5 pt-1">
             {dupes.map((d) => (

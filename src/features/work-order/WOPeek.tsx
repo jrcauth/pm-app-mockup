@@ -1,5 +1,5 @@
 import type { WorkOrder } from "@/mock/data";
-import { Button, Flag, PanelSection, PeekPanel, StageTrack, TypeTag } from "@/ui";
+import { Button, Flag, PanelSection, PeekPanel, TypeTag } from "@/ui";
 import { personName } from "./data";
 import { HoldMenu, InlineField, useCan, WOFacts } from "./Editors";
 import { FIELDS, fieldValue, isLocked, neededBy, showsOn, useFieldEdits } from "./fields";
@@ -67,9 +67,6 @@ export function WOPeek({ w, onClose, onOpen }: { w: WorkOrder & { priority?: str
           </div>
         </PanelSection>
       )}
-      <PanelSection title="Stages">
-        <StageTrack stages={w.stages} labelled />
-      </PanelSection>
       <PanelSection title="Job">
         <p className="m-0 mb-2 leading-normal text-ink">{fieldValue(w, "scope", e)}</p>
         <div className="flex flex-col gap-1 text-small">

@@ -1,3 +1,4 @@
+import { isDone } from "@/mock/data";
 // Editing controls shared by the Schedule list, the preview panel and the WO page (D178–D181, N72–N76).
 // Edit in place: click the value, change it, Enter or click away saves, Esc cancels. Every save shows a toast
 // with Undo. There is no Edit mode and no Save button.
@@ -11,15 +12,17 @@ import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "./FloatingMenu
 import { fieldDef, fromISO, HOLD_REASONS, isLocked, isPast, setField, toISO, type FieldKey } from "./fields";
 import { patchWO, useWorkOrders } from "./store";
 
-// ---------- Who can do what (D178, D181) ----------
+// ---------- Who can do what (D206, D181) ----------
 export function useCan() {
   const p = usePersona();
-  const eng = p.key === "engineer" || p.key === "manager" || p.key === "admin";
+  // One app for everyone (D206): every role creates and edits work orders. Only the priority order (D181),
+  // invoices and Close (Billing), approvals and admin are tied to a role.
+  const all = p.key !== "timeonly";
   return {
-    /** Engineering fields, status-adjacent quick edits (engineer, QC, due, hold). */
-    fields: eng,
+    /** WO fields and the quick edits in a row (engineer, QC, due, hold). */
+    fields: all,
     priority: p.key === "manager" || p.key === "admin",
-    billingComment: eng || p.key === "billing",
+    billingComment: all,
     invoices: p.key === "billing" || p.key === "admin",
     close: p.key === "billing" || p.key === "admin",
   };
@@ -29,7 +32,7 @@ const inputCls = "h-7 w-full rounded-input border border-line-strong bg-surface 
 
 /**
  * One field, edited in place. `readOnly` gives a reason on hover (closed WO, set by the app, type locked).
- * Empty + `needed` shows the wheat "Add · needed by …" prompt.
+ * Empty + `needed` shows the "Add · needed by …" prompt.
  */
 export function InlineField({ w, k, value, readOnly, lock = true, needed, display }: {
   w: WorkOrder;
@@ -72,7 +75,7 @@ export function InlineField({ w, k, value, readOnly, lock = true, needed, displa
         title={f.note ?? "Click to edit"}
         className={cx(
           "-mx-1 min-w-[40px] rounded-[4px] px-1 text-left hover:bg-mist hover:shadow-[inset_0_0_0_1px_var(--border-strong)]",
-          !value && needed ? "italic text-[color:var(--holder-customer-fg)]" : value ? "text-ink" : "text-muted",
+          !value && needed ? "italic text-slate" : value ? "text-ink" : "text-muted",
         )}
       >
         {value ? (display ?? value) : needed ? `Add · needed by ${needed}` : "Add"}
@@ -148,7 +151,7 @@ export function PersonMenu({ w, role, trigger }: { w: WorkOrder; role: "eng" | "
         <>
           <MenuGroup>{role === "eng" ? "Assigned engineer" : "QC reviewer"}</MenuGroup>
           {people.map((p) => {
-            const jobs = all.filter((x) => (role === "eng" ? x.eng : x.qc) === p.initials && x.status !== "Delivered").length;
+            const jobs = all.filter((x) => (role === "eng" ? x.eng : x.qc) === p.initials && !isDone(x.status)).length;
             return (
               <MenuOption key={p.initials} checked={p.initials === current} right={`${jobs} job${jobs === 1 ? "" : "s"}`} onClick={() => { close(); if (p.initials !== current) pick(p.initials); }}>
                 {p.name}
@@ -192,7 +195,6 @@ export function DueMenu({ w, trigger }: { w: WorkOrder; trigger: (toggle: (e: Mo
           <span className="label-caps">Client due date</span>
           <input type="date" autoFocus defaultValue={toISO(w.due)} onKeyDown={(e) => { if (e.key === "Enter") save((e.target as HTMLInputElement).value, close); }}
             onChange={(e) => { if (e.target.value.length === 10) save(e.target.value, close); }} className={inputCls} />
-          <span className="text-small text-muted">On time counts against the latest date (D182). The change log keeps earlier ones.</span>
         </div>
       )}
     </FloatingMenu>

@@ -6,6 +6,7 @@ import { NAV, type NavKey } from "./personas";
 import { usePersona } from "./mockup";
 import { useActions } from "./actions";
 import { CommandPalette } from "./CommandPalette";
+import { TodoButton } from "@/features/todos/TodoButton";
 
 // App shell, decided 2026-12-02 (D169, option C "brand bar"): a slim Urban-green bar for global things
 // (wordmark, search, create, you) and a white row underneath for the menu. No left rail.
@@ -14,7 +15,7 @@ function NavTabs() {
   const p = usePersona();
   const path = useLocation().pathname;
   const onWO = path.startsWith("/wo/");
-  // The WO page lights the list you came from: Schedule if the menu has it, otherwise Work orders.
+  // The WO page lights the list you came from: Schedule if the menu has it, otherwise WO Log.
   const woOwner: NavKey = p.nav.includes("schedule") ? "schedule" : "wos";
   const isOn = (k: NavKey) => (k === "home" ? path === "/" : path.startsWith(NAV[k].path)) || (onWO && k === woOwner);
   return (
@@ -85,6 +86,7 @@ function TopBar({ onSearch }: { onSearch: () => void }) {
           <span className="ellipsis flex-1">Search WO#, customer, site</span>
           <span className="flex-none rounded-[4px] border border-white/30 px-1 text-label font-normal tracking-normal">⌘K</span>
         </button>
+        <TodoButton />
         <button
           onClick={() => nav(`/time?${new URLSearchParams({ ...(loc.pathname === "/time" ? Object.fromEntries(new URLSearchParams(loc.search)) : {}), add: "1" })}`)}
           className="inline-flex h-control flex-none items-center rounded-full border-[1.5px] border-white/70 px-3.5 font-semibold text-white hover:bg-white/10"

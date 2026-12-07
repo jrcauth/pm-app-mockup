@@ -1,7 +1,7 @@
 // Mock-up state shared by the Schedule, the peek panel and the WO page: inline edits (assign), notes added
 // in this session, and a dragged priority order. Lives in memory only; a reload resets it.
 import { useSyncExternalStore } from "react";
-import { WORK_ORDERS, type WorkOrder } from "@/mock/data";
+import { WORK_ORDERS, type WorkOrder, isDone } from "@/mock/data";
 import type { Note } from "./data";
 
 interface State {
@@ -50,7 +50,7 @@ export function useWorkOrders(): WorkOrder[] {
  * and go to the bottom with "—". Delivered jobs are left out.
  */
 export function rank(list: WorkOrder[], order: string[] | null): RankedWO[] {
-  const active = list.filter((w) => w.status !== "Delivered");
+  const active = list.filter((w) => !isDone(w.status));
   let live = active.filter((w) => w.flag !== "hold");
   if (order) {
     const at = (w: WorkOrder) => { const i = order.indexOf(w.wo); return i < 0 ? order.length + list.indexOf(w) : i; };

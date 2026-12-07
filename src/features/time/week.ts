@@ -7,8 +7,9 @@ export type Hours = number | "";
 export const OFF_TYPES = ["Vacation", "Sick", "Personal", "Holiday", "Other"] as const;
 export type OffType = (typeof OFF_TYPES)[number];
 export type DayOff = "" | "Hol" | OffType;
-/** A day off takes the day's hours away. */
-export const isDayOff = (o: DayOff) => o !== "";
+/** Only a company holiday closes the day. Time off is hours beside the day's work (D203), so a half day still takes time. */
+export const isDayOff = (o: DayOff) => o === "Hol";
+export const FULL_DAY = 8;
 export const offLabel = (o: DayOff) => (o === "Hol" ? "Holiday" : o);
 
 export interface WeekLine {
@@ -29,7 +30,7 @@ export interface WeekLine {
   sentBack?: boolean;
 }
 export interface WeekGroup { wo: string; title: string; status?: string; holder?: Holder; lines: WeekLine[] }
-export interface Week { groups: WeekGroup[]; off: DayOff[]; offNotes?: string[] }
+export interface Week { groups: WeekGroup[]; off: DayOff[]; offHours?: Hours[]; offNotes?: string[] }
 
 let seq = 0;
 export const newLineId = () => `ln${++seq}`;
@@ -70,11 +71,13 @@ export function fromMock(groups: TimeGroup[]): Week {
       }),
     })),
   }));
-  return { groups: out, off };
+  return { groups: out, off, offHours: off.map((o): Hours => (o && o !== "Hol" ? FULL_DAY : "")) };
 }
 
 export const num = (h: Hours) => (typeof h === "number" ? h : 0);
 export const sum = (a: number[]) => a.reduce((s, n) => s + n, 0);
+/** Hours of time off on a day (0 on a company holiday: nobody enters those). */
+export const offHrs = (w: Week, d: number) => (w.off[d] && w.off[d] !== "Hol" ? num(w.offHours?.[d] ?? "") || FULL_DAY : 0);
 export const lineTotal = (l: WeekLine) => sum(l.hours.map(num));
 export const groupTotal = (g: WeekGroup) => sum(g.lines.map(lineTotal));
 export const dayTotals = (w: Week) => DAYS.map((_, d) => sum(w.groups.flatMap((g) => g.lines.map((l) => num(l.hours[d])))));

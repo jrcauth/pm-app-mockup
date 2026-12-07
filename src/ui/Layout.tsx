@@ -49,10 +49,10 @@ export function MetaPair({ k, v, tone }: { k: string; v: ReactNode; tone?: "dang
   );
 }
 
-// Wheat prompt card: "Check before approving", "Sent back", "Possible duplicates". Prompts, never blocks.
+// Prompt card ("Possible duplicates"). Plain, not yellow: yellow means the customer has the job (D192).
 export function WheatCard({ title, children }: { title?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1.5 rounded-card border border-wheat-line bg-wheat px-3.5 py-3 text-ink">
+    <div className="flex flex-col gap-1.5 rounded-card border border-line bg-surface px-3.5 py-3 text-ink">
       {title && <b>{title}</b>}
       {children}
     </div>

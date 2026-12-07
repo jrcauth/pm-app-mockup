@@ -7,9 +7,10 @@ import {
   Button, EmptyState, Flag, SideTabs, TextArea, TimesheetPill, TypeTag, cx, holderTone, useToast, type TabItem,
 } from "@/ui";
 import {
-  ambientFor, billingCommentFor, changeLogFor, roundsFor, hoursByTask, invoicesFor, milestonesFor, timeFor,
+  ambientFor, billingCommentFor, changeLogFor, roundsFor, hoursByTask, milestonesFor, timeFor,
   type Invoice, type Milestone,
 } from "./data";
+import { invoicesOf, useBilling } from "./billing";
 import { NotesFeed } from "./NotesFeed";
 import { CancelWODialog, StatusPicker } from "./StatusPicker";
 import { NextSteps } from "./NextSteps";
@@ -28,7 +29,7 @@ export function WorkOrderPage() {
   const nav = useNavigate();
   const persona = usePersona();
   const w = useWorkOrder(id);
-  const back = persona.nav.includes("schedule") ? { label: "Schedule", to: "/schedule" } : { label: "Work orders", to: "/work-orders" };
+  const back = persona.nav.includes("schedule") ? { label: "Schedule", to: "/schedule" } : { label: "WO Log", to: "/work-orders" };
 
   if (!w) {
     return (
@@ -44,7 +45,7 @@ export function WorkOrderPage() {
   const active: TabKey = TAB_KEYS.includes(tab as TabKey) ? (tab as TabKey) : "details";
   const milestones = milestonesFor(w);
   const time = timeFor(w);
-  const invoices = invoicesFor(w);
+  const invoices = invoicesOf(w, useBilling()).map((i) => ({ ...i, by: "Kara Bell" }));
   const tabs: TabItem<TabKey>[] = [
     { key: "details", label: "Details" },
     { key: "milestones", label: "Milestones", count: `${milestones.filter((m) => m.state !== "notyet").length}/${milestones.length}` },
@@ -146,7 +147,7 @@ function DetailsTab({ w, onOpenWO }: { w: RankedWO; onOpenWO: (id: string) => vo
   const time = timeFor(w);
   const total = time.reduce((s, e) => s + e.hours, 0);
   const approved = time.filter((e) => e.state === "Approved").reduce((s, e) => s + e.hours, 0);
-  const invoices = invoicesFor(w);
+  const invoices = invoicesOf(w, useBilling()).map((i) => ({ ...i, by: "Kara Bell" }));
   const comment = billingCommentFor(w);
 
   return (
@@ -271,7 +272,7 @@ function HolderChip({ w }: { w: WorkOrder }) {
 }
 
 // ---------- Milestones ----------
-const MS_COLS = "grid-cols-[90px_16px_minmax(0,1fr)_110px_130px_70px]";
+const MS_COLS = "grid-cols-[16px_minmax(0,1fr)_110px_130px_70px]";
 
 function MilestonesTab({ w, rows }: { w: RankedWO; rows: Milestone[] }) {
   const me = usePersona();
@@ -281,7 +282,6 @@ function MilestonesTab({ w, rows }: { w: RankedWO; rows: Milestone[] }) {
     <div className="max-w-[900px] overflow-hidden rounded-card border border-line bg-surface">
       <div className="flex items-center border-b border-line px-4 py-3">
         <b className="text-section text-ink">Milestones · {w.type}</b>
-        <span className="ml-auto text-small text-muted">Record in any order. Status stamps them automatically.</span>
       </div>
       {rows.map((m) => {
         const r = recorded[m.name];
@@ -292,7 +292,6 @@ function MilestonesTab({ w, rows }: { w: RankedWO; rows: Milestone[] }) {
           : { border: "1.5px solid var(--border-strong)" };
         return (
           <div key={m.name} className={cx("group grid min-h-[34px] items-center gap-2.5 border-b border-sunken px-4 last:border-b-0", MS_COLS, m.current ? "bg-selected" : "bg-surface")}>
-            <span className={capsLabel}>{m.stage}</span>
             <i className="h-2.5 w-2.5 rounded-full" style={dot} />
             <span className={cx(state === "dated" ? "text-ink" : "text-muted", state === "didnot" && "line-through")}>{m.name}</span>
             <span className="text-ink">{r ? "Dec 2" : m.date}</span>
@@ -410,7 +409,6 @@ function BillingTab({ w, initial }: { w: RankedWO; initial: Invoice[] }) {
       {can.close && (
         <div className="flex items-center gap-3">
           <Button variant="primary" disabled={!delivered} onClick={() => toast.show(`Closed ${w.wo}`)}>Close WO</Button>
-          <span className="text-small text-muted">Billing closes a WO by hand once it's Delivered.</span>
         </div>
       )}
     </div>
@@ -451,7 +449,6 @@ function LogTab({ w }: { w: RankedWO }) {
           <span className="text-small text-muted">{e.note}</span>
         </div>
       ))}
-      <div className="px-4 py-2.5 text-small text-muted">Append-only. Nothing here can be edited or removed. ↩ marks a move back.</div>
     </div>
     </div>
   );

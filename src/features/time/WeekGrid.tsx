@@ -3,13 +3,14 @@ import { Flag, HourCell, StatusPill, cx, fmtHours } from "@/ui";
 import { DAYS } from "@/mock/data";
 import { TaskName } from "./WoPicker";
 import {
-  dayTotals, fmtTotal, groupTotal, isDayOff, isGeneral, lineTotal, num, offLabel, sum, type Hours, type Week, type WeekGroup, type WeekLine,
+  dayTotals, fmtTotal, groupTotal, isDayOff, isGeneral, lineTotal, num, offHrs, sum, type Hours, type Week, type WeekGroup, type WeekLine,
 } from "./week";
 
 // Week grid grouped by work order (README §6, §7).
 // "edit" = My time: one Task column (sub-task first, its Task muted beside it, D183), no WO status, a note on every
-// entry (green corner = has a note; wheat = General entry still needs one), and a Time off row under General.
-// "review" = Approvals (read-only text, comments under the task, flagged lines wheat, per-line actions).
+// entry (green corner = has a note), and a Time off row under General: hours by day, beside the day's work (D203).
+// Only a company holiday shades the day. A General entry with no note is caught at Submit, not marked in the grid (D193).
+// "review" = Approvals (read-only text, comments under the task; click a line for its actions, D196).
 const COLS = {
   edit: { cols: "minmax(0,1fr) repeat(7,56px) 60px 28px", min: "min-w-[900px]", label: 1 },
   review: { cols: "minmax(0,1.4fr) minmax(0,1.2fr) repeat(7,48px) 56px 104px", min: "min-w-[940px]", label: 2 },
@@ -53,6 +54,9 @@ export function WeekGrid({
   const grid = { gridTemplateColumns: cols };
   const totals = dayTotals(week);
   const rowCount = sum(week.groups.map((g) => g.lines.length));
+  const offDays = week.off.map((o, d) => (o && o !== "Hol" ? d : -1)).filter((d) => d >= 0);
+  const offTotal = sum(offDays.map((d) => offHrs(week, d)));
+  const offTypes = [...new Set(offDays.map((d) => week.off[d]))].join(", ");
 
   // A cell is a button: click, Enter or Space opens the entry box; a number or letter opens it with that key typed.
   // Tab moves across (native order); the arrow keys move between cells.
@@ -120,7 +124,7 @@ export function WeekGrid({
                     className={cx(
                       "grid items-center gap-1.5 border-b border-line-row pl-7 pr-3.5 text-ink",
                       edit ? "min-h-[38px] py-[3px]" : "min-h-[34px] py-1",
-                      !edit && (l.flagged ? "bg-wheat" : "bg-surface"),
+                      !edit && "bg-surface",
                     )}
                   >
                     {edit ? (
@@ -147,7 +151,7 @@ export function WeekGrid({
                       const off = week.off[d];
                       if (!edit) {
                         if (isDayOff(off)) {
-                          return <span key={d} style={MUTED_DAY} className="text-right text-label font-medium tracking-normal">{off === "Hol" ? "Hol" : off}</span>;
+                          return <span key={d} className="h-[22px] rounded-[3px] bg-sunken" />;
                         }
                         return (
                           <span key={d} className={cx("text-right font-semibold", l.sentBack ? "text-danger" : "text-ink")}>
@@ -171,9 +175,7 @@ export function WeekGrid({
                               onClick={() => onCellOpen?.(c)}
                               className={cx(
                                 "h-[30px] w-14 rounded-input border px-2 text-right font-semibold text-ink hover:border-brand focus:border-[1.5px] focus:border-brand focus:outline-none",
-                                needsNote(g, l, d)
-                                  ? "border-[color:var(--wheat-border)] bg-[linear-gradient(225deg,var(--holder-customer-dot)_7px,var(--wheat-bg)_7px)]"
-                                  : note ? "border-line bg-[linear-gradient(225deg,var(--usg-green)_7px,transparent_7px)]" : "border-line bg-surface",
+                                note ? "border-line bg-[linear-gradient(225deg,var(--usg-green)_7px,transparent_7px)]" : "border-line bg-surface",
                               )}
                             >
                               {fmtHours(h)}
@@ -181,8 +183,8 @@ export function WeekGrid({
                           ) : (
                           <HourCell
                             value={isDayOff(off) ? "" : h}
-                            state={off === "Hol" ? "holiday" : isDayOff(off) ? "pto" : needsNote(g, l, d) ? "missing" : note ? "note" : undefined}
-                            label={isDayOff(off) ? (off === "Hol" ? "Hol" : off) : undefined}
+                            state={off === "Hol" ? "holiday" : isDayOff(off) ? "pto" : note ? "note" : undefined}
+                            label={isDayOff(off) ? "" : undefined}
                             readOnly={readOnly}
                             onChange={(v) => onCell?.(gi, li, d, v)}
                           />
@@ -202,19 +204,22 @@ export function WeekGrid({
           );
         })}
 
-        {/* Time off: one all-day record per day, no hours (C5). Click a day to add or change it. */}
-        {edit && (
+        {/* Time off: hours by day, with a type (D203). Click a day to add or change it. Not part of the hours-logged totals. */}
+        {(edit || offDays.length > 0) && (
           <>
             <div style={grid} className="grid h-[34px] items-center gap-1.5 border-b border-l-[3px] border-b-line-row border-l-slate bg-sunken px-3.5 text-ink">
               <div style={{ gridColumn: `span ${label + 7}` }} className="flex items-center gap-2.5">
                 <b>Time off</b>
-                <span className="text-small text-muted">A whole day, no hours</span>
               </div>
             </div>
             <div style={grid} className="grid min-h-[38px] items-center gap-1.5 border-b border-line py-[3px] pl-7 pr-3.5 text-ink">
-              <span className="text-muted">{week.off.some(Boolean) ? "Days off" : "No time off this week"}</span>
+              <span className={offTypes ? "ellipsis text-ink" : "text-muted"}>{offTypes || "No time off this week"}</span>
+              {!edit && <span />}
               {week.off.map((o, d) => {
                 const note = week.offNotes?.[d];
+                if (!edit) {
+                  return <span key={d} title={o && o !== "Hol" ? [o, note].filter(Boolean).join(": ") : undefined} className="text-right font-semibold text-ink">{o && o !== "Hol" ? fmtHours(offHrs(week, d)) : ""}</span>;
+                }
                 if (o === "Hol") {
                   return <span key={d} title="Company holiday" className="inline-flex h-[30px] w-14 items-center justify-center rounded-input bg-sunken text-label font-semibold tracking-normal text-slate">Holiday</span>;
                 }
@@ -223,20 +228,21 @@ export function WeekGrid({
                     key={d}
                     type="button"
                     disabled={readOnly}
-                    title={note || undefined}
+                    title={o ? [o, note].filter(Boolean).join(": ") : undefined}
                     onClick={() => onOffClick?.(d)}
                     className={cx(
-                      "inline-flex h-[30px] w-14 items-center justify-center rounded-input text-label font-semibold tracking-normal",
-                      o ? "bg-brand-tint text-brand" : "border border-dashed border-line text-line-strong hover:border-brand hover:text-brand",
+                      "inline-flex h-[30px] w-14 items-center rounded-input font-semibold",
+                      o ? "justify-end bg-brand-tint px-2 text-brand" : "justify-center",
+                      o ? "" : "border border-dashed border-line text-line-strong hover:border-brand hover:text-brand",
                       readOnly && "cursor-default",
                       o && note && "bg-[linear-gradient(225deg,var(--usg-green)_7px,var(--success-bg)_7px)]",
                     )}
                   >
-                    {o ? offLabel(o) : readOnly ? "" : "+"}
+                    {o ? fmtHours(offHrs(week, d)) : readOnly ? "" : "+"}
                   </button>
                 );
               })}
-              <span />
+              <b className="text-right">{offTotal ? fmtTotal(offTotal) : ""}</b>
               <span />
             </div>
           </>
@@ -251,11 +257,8 @@ export function WeekGrid({
           {DAYS.map((_, d) => {
             const off = week.off[d];
             if (isDayOff(off)) {
-              return (
-                <span key={d} className={cx("text-label tracking-normal", edit ? "text-center text-slate" : "text-right font-medium text-muted")}>
-                  {off === "Hol" ? "Hol" : off}
-                </span>
-              );
+              // Edit: the Time off row above names the day. Review has no such row, so the total row does.
+              return edit ? <span key={d} /> : <span key={d} className="text-right text-label font-medium tracking-normal text-muted">{off === "Hol" ? "Hol" : off}</span>;
             }
             const t = totals[d];
             if (!t && d >= 5) return <span key={d} />;

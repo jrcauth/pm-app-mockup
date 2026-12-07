@@ -30,9 +30,8 @@ export function HourCell({ value, state = value ? "filled" : "empty", onChange, 
   const base = cx(
     "h-[30px] rounded-input px-2 text-right font-semibold text-ink",
     state === "sentback" ? "border-[1.5px] border-danger bg-danger-bg text-danger" : state === "approved" ? "border border-transparent bg-sunken" : "border border-line bg-surface",
-    // A note: a small green corner, top right. A General entry still needing one: wheat with an amber corner.
+    // A note: a small green corner, top right.
     state === "note" && "bg-[linear-gradient(225deg,var(--usg-green)_7px,transparent_7px)]",
-    state === "missing" && "!border-[color:var(--wheat-border)] bg-[linear-gradient(225deg,var(--holder-customer-dot)_7px,var(--wheat-bg)_7px)]",
   );
   if (locked) {
     return <span style={{ width }} className={cx(base, "inline-flex items-center justify-end")}>{fmtHours(value)}</span>;

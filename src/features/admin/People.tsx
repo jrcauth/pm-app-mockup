@@ -60,7 +60,6 @@ export function PeopleTab({ people, setPeople }: { people: Person[]; setPeople: 
           </GridRow>
         ))}
       </GridTable>
-      <span className="text-small text-muted">Deactivating keeps a person's history. Everyone signed in can see hours; roles only control what a person can do.</span>
       <AddPersonDialog
         open={adding}
         onClose={() => setAdding(false)}
@@ -103,7 +102,6 @@ function AddPersonDialog({ open, onClose, onAdd }: { open: boolean; onClose: () 
       open={open}
       onClose={close}
       title="Add a person"
-      subtitle={<span className="text-small text-muted">They get an email to set a password. That's the only email the app sends.</span>}
       footer={
         <>
           <Button variant="ghost" onClick={close}>Cancel</Button>

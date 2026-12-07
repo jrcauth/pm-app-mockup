@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Search, X } from "lucide-react";
-import { REVIEW_WEEK, WORK_ORDERS, customerSite, findWO, type WorkOrder } from "@/mock/data";
+import { REVIEW_WEEK, WORK_ORDERS, customerSite, findWO, type WorkOrder, isDone } from "@/mock/data";
 import { Checkbox, TypeTag, cx } from "@/ui";
 import { taskKey, taskRows, type TaskRow } from "./tasks";
 
@@ -81,7 +81,7 @@ interface Section { title: string; items: WorkOrder[] }
 /** Yours first (your move, then the rest of yours, then what you logged last week); typing searches every WO. */
 function woSections(q: string, me: string): Section[] {
   const s = q.trim().toLowerCase();
-  const open = WORK_ORDERS.filter((w) => w.status !== "Delivered");
+  const open = WORK_ORDERS.filter((w) => !isDone(w.status));
   if (s) {
     const words = s.split(/\s+/);
     const hit = (w: WorkOrder) => words.every((x) => `${w.wo} ${w.customer} ${w.site} ${w.type}`.toLowerCase().includes(x));
@@ -92,7 +92,7 @@ function woSections(q: string, me: string): Section[] {
   const move = open.filter((w) => w.eng === me && w.holder === "Urban");
   const yours = open.filter((w) => (w.eng === me || w.qc === me) && !move.includes(w));
   const seen = new Set([...move, ...yours].map((w) => w.wo));
-  const recent = REVIEW_WEEK.map((g) => findWO(g.wo)).filter((w): w is WorkOrder => !!w && w.status !== "Delivered" && !seen.has(w.wo));
+  const recent = REVIEW_WEEK.map((g) => findWO(g.wo)).filter((w): w is WorkOrder => !!w && !isDone(w.status) && !seen.has(w.wo));
   const out = [
     { title: "Your move", items: move },
     { title: "Yours, waiting on someone else", items: yours },

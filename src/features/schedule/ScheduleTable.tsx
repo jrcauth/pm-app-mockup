@@ -1,7 +1,8 @@
+import { isDone } from "@/mock/data";
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { WorkOrder } from "@/mock/data";
-import { Avatar, Checkbox, Flag, StageTrack, TypeTag, cx, holderTone, useToast, type FlagKind } from "@/ui";
+import { Avatar, Checkbox, TypeTag, cx, holderTone, useToast } from "@/ui";
 import { ENGINEERS, STARTED_STATUS, nextAfterStart } from "@/features/work-order/data";
 import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "@/features/work-order/FloatingMenu";
 import { patchWO, useWorkOrders, type RankedWO } from "@/features/work-order/store";
@@ -11,6 +12,7 @@ import { StatusPicker } from "@/features/work-order/StatusPicker";
 import { NextSteps } from "@/features/work-order/NextSteps";
 import { BUCKETS, WEEK_HOURS, parseSort, type ColKey, type Group, type SortKey } from "./model";
 import { nextSort } from "./sorting";
+import { BillingCommentCell, BillingRowActions, invoicesOf, useBilling } from "@/features/work-order/billing";
 import { ArrowDown, ArrowUp, ChevronDown as Caret, Filter } from "lucide-react";
 
 export type Look = "clean" | "grid";
@@ -25,15 +27,15 @@ const W: Record<Look, Record<string, string>> = {
 
 const HEAD: Record<string, string> = {
   handle: "", pr: "#", wo: "WO", type: "Type", cs: "Customer — site", eng: "Eng", qc: "QC", stage: "Stage", status: "Status", days: "Days", due: "Due", next: "Next step", hours: "Hours", note: "Latest note", menu: "",
-  industry: "Industry", phase: "Phase", contact: "Contact", scope: "Scope", created: "Created", monitors: "Mon.", plannedDeploy: "Plan deploy", studyLength: "Study", actualDeploy: "Deployed", actualPickup: "Picked up", daysDeployed: "Days out",
+  billing: "", customer: "Customer", site: "Site", delivered: "Report", invoice: "Invoice #", invoiceDate: "Inv. sent", billingComment: "Billing comment", industry: "Industry", phase: "Phase", contact: "Contact", scope: "Scope", created: "Created", monitors: "Mon.", plannedDeploy: "Plan deploy", studyLength: "Study", actualDeploy: "Deployed", actualPickup: "Picked up", daysDeployed: "Days out",
 };
-const RIGHT = new Set(["days", "due", "hours", "monitors", "daysDeployed", "created", "plannedDeploy", "actualDeploy", "actualPickup"]);
+const RIGHT = new Set(["days", "due", "hours", "delivered", "invoiceDate", "monitors", "daysDeployed", "created", "plannedDeploy", "actualDeploy", "actualPickup"]);
 /** Widths of the extra field columns (read-only in the list). */
 const FIELD_W: Record<string, string> = {
-  menu: "30px", industry: "100px", phase: "120px", contact: "minmax(0,1fr)", scope: "minmax(0,1.4fr)", created: "72px", monitors: "52px",
+  menu: "30px", billing: "132px", customer: "minmax(0,1.1fr)", site: "minmax(0,1fr)", delivered: "88px", invoice: "92px", invoiceDate: "92px", billingComment: "minmax(0,1.3fr)", industry: "100px", phase: "120px", contact: "minmax(0,1fr)", scope: "minmax(0,1.4fr)", created: "72px", monitors: "52px",
   plannedDeploy: "84px", studyLength: "72px", actualDeploy: "78px", actualPickup: "78px", daysDeployed: "64px",
 };
-const FIELD_KEYS = new Set<string>(["industry", "phase", "contact", "scope", "created", "monitors", "plannedDeploy", "studyLength", "actualDeploy", "actualPickup", "daysDeployed"]);
+const FIELD_KEYS = new Set<string>(["customer", "site", "industry", "phase", "contact", "scope", "created", "monitors", "plannedDeploy", "studyLength", "actualDeploy", "actualPickup", "daysDeployed"]);
 /** Interactive cells: a click there edits, it does not select the row. */
 const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
@@ -44,7 +46,9 @@ export interface HeadFilter {
   clear: () => void;
 }
 
-export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onOpen, canDrag, onReorder, collapsed, onToggle, groupMeta, sort, onSort, filterFor }: {
+export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onOpen, canDrag, onReorder, collapsed, onToggle, groupMeta, sort, onSort, filterFor, register }: {
+  /** The WO Log: no priority number or drag handle, rows coloured by billing state, billing actions at the end (D202). */
+  register?: boolean;
   groups: Group[];
   look: Look;
   cols: ColKey[];
@@ -63,11 +67,14 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
 }) {
   const can = useCan();
   const edits = useFieldEdits();
+  const billing = useBilling();
   const [dragOver, setDragOver] = useState<string | null>(null);
   const dragId = useRef<string | null>(null);
   const grid = look === "grid";
   // Columns in the order the view keeps them (N75); # and WO always first, the row menu last.
-  const keys: string[] = ["handle", "pr", "wo", ...cols.filter((c) => !(c === "note" && peekOpen)), "menu"];
+  const keys: string[] = register
+    ? ["wo", ...cols.filter((c) => !(c === "billingComment" && peekOpen)), "billing"]
+    : ["handle", "pr", "wo", ...cols.filter((c) => !(c === "note" && peekOpen)), "menu"];
   const template = keys.map((k) => W[look][k] ?? FIELD_W[k] ?? "90px").join(" ");
   const rowH = grid ? 28 : 34; // compact only (Jack, 2026-12-04)
   const av = grid ? 20 : 24;
@@ -79,12 +86,6 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
 
   const cells = (w: RankedWO, i: number): Record<string, ReactNode> => {
     const held = w.flag === "hold";
-    const flags: { kind: FlagKind; text: string }[] = [
-      ...(w.link ? [{ kind: "linked" as const, text: w.link }] : []),
-      ...(w.flag === "missing" ? [{ kind: "missing" as const, text: "MISSING 1" }] : []),
-      ...(held ? [{ kind: "hold" as const, text: "ON HOLD" }] : []),
-      ...(w.flag === "rev" ? [{ kind: "rev" as const, text: "REV 2" }] : []),
-    ];
     const draggable = canDrag && !held && w.priority !== "";
     return {
       handle: draggable ? (
@@ -109,16 +110,18 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
       wo: <b className="whitespace-nowrap">{w.wo}</b>,
       type: <TypeTag type={w.type} />,
       cs: (
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate">{w.customer} — {w.site}</span>
-          {flags.slice(0, 2).map((f) => <Flag key={f.kind} kind={f.kind}>{f.text}</Flag>)}
-          {flags.length > 2 && <span className="text-label text-muted">+{flags.length - 2}</span>}
-        </span>
+        // No tags beside the name (D204): a job on hold is a grey row; the rest is on the WO page.
+        <span className="truncate">{w.customer} — {w.site}</span>
       ),
       // Engineer, QC, status, due and hold are edited right in the row (N58, N74); the rest are read-only.
       eng: <span onClick={stop}>{w.eng || !can.fields ? <PersonCell w={w} role="eng" size={av} disabled={!can.fields} /> : <AssignMenu w={w} size={av} />}</span>,
       qc: <span onClick={stop}>{w.qc || can.fields ? <PersonCell w={w} role="qc" size={av} disabled={!can.fields} /> : null}</span>,
-      stage: <StageTrack stages={w.stages} />,
+      // Billing columns on the WO Log (D194): dates and invoice numbers only, no amounts.
+      delivered: <span className="whitespace-nowrap">{w.status === "Delivered" || w.status === "Closed" ? w.due : "—"}</span>,
+      invoice: <span className="truncate">{invoicesOf(w, billing).map((x) => `#${x.no}`).join(", ") || "—"}</span>,
+      invoiceDate: <span className="truncate">{invoicesOf(w, billing).map((x) => x.date).join(", ") || "—"}</span>,
+      billingComment: <BillingCommentCell w={w} />,
+      billing: <BillingRowActions w={w} />,
       status: <span className="min-w-0" onClick={stop}><StatusPicker w={w} size="sm" /></span>,
       days: <span className={cx(w.days > 14 && "font-bold text-danger")}>{w.days}</span>,
       due: can.fields ? (
@@ -155,7 +158,7 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
         >
           {keys.map((k) => (
             <span key={k} className={cellCls(k)}>
-              {k === "handle" || k === "menu" ? null : <HeadCell k={k} sort={sort} onSort={onSort} filter={filterFor(k)} />}
+              {k === "handle" || k === "menu" || k === "billing" ? null : <HeadCell k={k} sort={sort} onSort={onSort} filter={filterFor(k)} />}
             </span>
           ))}
         </div>
@@ -184,6 +187,8 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
                 const selected = w.wo === sel;
                 const draggable = canDrag && !held && w.priority !== "";
                 const c = cells(w, i);
+                // WO Log rows keep the Excel colours: pink = delivered, ready to invoice; green = closed; grey = cancelled.
+                const tint = !register ? undefined : w.status === "Delivered" ? "var(--row-invoice)" : w.status === "Closed" ? "var(--success-bg)" : undefined;
                 return (
                   <div
                     key={w.wo}
@@ -199,11 +204,11 @@ export function ScheduleTable({ groups, look, cols, peekOpen, sel, onSelect, onO
                       setDragOver(null);
                       if (id && id !== w.wo) onReorder(id, w.wo);
                     }}
-                    style={{ gridTemplateColumns: template, height: rowH }}
+                    style={{ gridTemplateColumns: template, height: rowH, background: selected ? undefined : tint }}
                     className={cx(
                       "grid cursor-pointer items-center border-b hover:bg-mist",
                       grid ? "border-line-row" : "gap-x-2.5 border-line-row px-3",
-                      held ? "text-muted" : "text-ink",
+                      held || w.status === "Cancelled" ? "text-muted" : "text-ink",
                       selected ? "bg-selected shadow-[inset_2px_0_0_var(--usg-green)]" : held ? "bg-hold" : grid && i % 2 ? "bg-[color:var(--row-hold)]" : "bg-surface",
                       dragOver === w.wo && "shadow-[inset_0_2px_0_var(--usg-green)]",
                     )}
@@ -340,7 +345,7 @@ export function AssignMenu({ w, size = 24 }: { w: WorkOrder; size?: number }) {
         <>
           <MenuGroup>Assign engineer</MenuGroup>
           {ENGINEERS.map((p) => {
-            const jobs = all.filter((x) => x.eng === p.initials && x.status !== "Delivered").length;
+            const jobs = all.filter((x) => x.eng === p.initials && !isDone(x.status)).length;
             return (
               <MenuOption
                 key={p.initials}

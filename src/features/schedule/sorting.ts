@@ -2,6 +2,7 @@
 import type { RankedWO } from "@/features/work-order/store";
 import { personName } from "@/features/work-order/data";
 import { fieldValue, toDate, type FieldKey } from "@/features/work-order/fields";
+import { billingCommentOf, invoicesOf } from "@/features/work-order/billing";
 import { BUCKETS, bucketOf, dueKey, parseSort, type ColKey, type SortKey } from "./model";
 
 type Val = string | number;
@@ -24,6 +25,10 @@ function valueOf(w: RankedWO, col: ColKey | "wo"): Val | null {
     case "next": return w.next || null;
     case "note": return w.note || null;
     case "hours": return w.hours;
+    case "delivered": return w.status === "Delivered" || w.status === "Closed" ? toDate(w.due)?.getTime() ?? null : null;
+    case "invoice": return invoicesOf(w)[0]?.no ?? null;
+    case "invoiceDate": { const d = invoicesOf(w)[0]?.date; return d ? toDate(d)?.getTime() ?? null : null; }
+    case "billingComment": return billingCommentOf(w).toLowerCase() || null;
     default: {
       const v = fieldValue(w, col as FieldKey);
       if (!v) return null;

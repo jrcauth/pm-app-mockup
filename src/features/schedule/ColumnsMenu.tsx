@@ -6,7 +6,7 @@ import { Button, Popover, cx } from "@/ui";
 import { MenuDivider, MenuGroup } from "@/features/work-order/FloatingMenu";
 import { ALL_COLS, type ColKey } from "./model";
 
-const GROUPS = ["Job", "People and dates", "Progress", "Field work"] as const;
+const GROUPS = ["Job", "People and dates", "Progress", "Field work", "Billing"] as const;
 
 export function ColumnsMenu({ cols, onChange }: { cols: ColKey[]; onChange: (cols: ColKey[]) => void }) {
   const [drag, setDrag] = useState<ColKey | null>(null);

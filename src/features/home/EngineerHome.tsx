@@ -34,7 +34,7 @@ export function EngineerHome() {
       />
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(380px,1fr))] items-start gap-4">
-        <ListCard title="Your move" badge={yourMove.length} aside="jobs where you hold the ball">
+        <ListCard title="Your move" badge={yourMove.length}>
           {yourMove.map((w) => (
             <ListRow key={w.wo} onClick={() => open(w)} className="flex items-center gap-3 py-2.5">
               <TypeTag type={w.type} />
@@ -53,15 +53,15 @@ export function EngineerHome() {
         </ListCard>
 
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex items-center gap-3 rounded-card border border-wheat-line bg-wheat px-4 py-3">
+          <div className="flex items-center gap-3 rounded-card border border-danger bg-danger-bg px-4 py-3">
             <div className="flex flex-1 flex-col gap-0.5">
-              <b className="text-ink">{SENT_BACK.title}</b>
+              <b className="text-danger">{SENT_BACK.title}</b>
               <span className="text-small text-body">{SENT_BACK.detail}</span>
             </div>
             <Button variant="primary" size="sm" onClick={() => nav("/time")}>Fix</Button>
           </div>
 
-          <ListCard title="Waiting on someone else" aside="your jobs">
+          <ListCard title="Waiting on someone else">
             {waiting.map((w) => (
               <ListRow key={w.wo} onClick={() => open(w)}>
                 <b className="text-ink">{w.wo}</b>

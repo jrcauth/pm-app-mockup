@@ -18,7 +18,7 @@ type Row =
   | { kind: "fold"; task: string; count: number; open: boolean }
   | { kind: "pick"; t: [string, string]; inner?: boolean };
 
-export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLASSES, onPick, onLogOnWO, onClose }: {
+export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLASSES, onPick, onClose }: {
   open: boolean;
   /** The person's usual General tasks, listed first. */
   recent: [string, string][];
@@ -81,7 +81,6 @@ export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLAS
   const allTasks = tree.flatMap((a) => a.groups.filter((g) => g.subs.length).map((g) => g.task));
   const allOpen = allTasks.every((t) => unfolded.has(t));
 
-  const openWOs = customer ? WORK_ORDERS.filter((w) => w.customer === customer && w.status !== "Delivered") : [];
   const sites = customer ? [...new Set(WORK_ORDERS.filter((w) => w.customer === customer).map((w) => w.site))] : [];
   const customers = CUSTOMERS.map((c) => c.name).filter((c) => !cq.trim() || c.toLowerCase().includes(cq.trim().toLowerCase()));
 
@@ -135,10 +134,6 @@ export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLAS
     return (
       <PickerShell label="Add General time" onClose={onClose}>
         <PickerSearch inputRef={input} value={q} onChange={(v) => { setQ(v); setI(0); }} onKeyDown={onKey} placeholder="Search General tasks and sub-tasks" />
-        <div className="flex flex-none items-center gap-2 border-b border-line bg-wheat px-4 py-2 text-small text-ink">
-          <span className="flex-1">If a work order exists for the work, log the time on it. General is only for work with no work order.</span>
-          <button type="button" onClick={() => onLogOnWO(null)} className="flex-none font-semibold text-brand hover:underline">Add work order instead</button>
-        </div>
         <div className="min-h-0 flex-1 overflow-auto pb-1.5">
           {!rows.length && <div className="px-4 py-6 text-center text-muted">No General task matches “{q}”.</div>}
           {rows.map((r, at) => {
@@ -231,19 +226,6 @@ export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLAS
                   <FilterChip active={!site} onClick={() => setSite("")}>No site</FilterChip>
                   {sites.map((s) => <FilterChip key={s} active={site === s} onClick={() => setSite(s)}>{s}</FilterChip>)}
                 </div>
-                {openWOs.length > 0 && (
-                  <div className="flex flex-col gap-2 rounded-card border border-[color:var(--wheat-border)] bg-wheat px-3 py-2.5">
-                    <span className="text-ink">
-                      {customer} has {openWOs.length} open work order{openWOs.length > 1 ? "s" : ""}. If this time is for one of them, log it there.
-                    </span>
-                    <div className="flex flex-wrap gap-1.5">
-                      {openWOs.slice(0, 5).map((w) => (
-                        <Button key={w.wo} size="sm" variant="secondary" onClick={() => onLogOnWO(w)}>{w.wo} · {w.site}</Button>
-                      ))}
-                    </div>
-                    <span className="text-small text-muted">Not for a work order? Keep it on General and add the row.</span>
-                  </div>
-                )}
               </div>
             ) : (
               <div className="flex flex-col gap-1.5">
@@ -256,10 +238,8 @@ export function GeneralPicker({ open, recent, defaultCls, classes = GENERAL_CLAS
             )}
           </Field>
         )}
-        <span className="text-small text-muted">Each entry on a General row needs a note saying what it was for.</span>
       </div>
       <div className="flex flex-none items-center gap-3 border-t border-line bg-canvas px-4 py-2.5">
-        <span className="text-small text-muted">Enter adds the row · Backspace back · Esc close</span>
         <Button variant="primary" className="ml-auto" disabled={!ready} onClick={add}>Add row</Button>
       </div>
     </PickerShell>

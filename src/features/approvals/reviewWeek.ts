@@ -8,7 +8,7 @@ const bucketOf = (g: WeekGroup, l: WeekLine): Bucket => (isGeneral(g) ? "gen" : 
 
 export function buildWeek(p: ApprovalPerson): Week {
   const base = fromMock(REVIEW_WEEK);
-  if (p.total === 0) return { groups: [], off: base.off };
+  if (p.total === 0) return { groups: [], off: base.off, offHours: base.offHours };
 
   // Keep as many flags as the person has "to check"; the General one first.
   const keepFlag = (g: WeekGroup) => p.toCheck >= 2 || (p.toCheck === 1 && isGeneral(g));
@@ -39,7 +39,7 @@ export function buildWeek(p: ApprovalPerson): Week {
   });
 
   return {
-    off: base.off,
+    off: base.off, offHours: base.offHours,
     groups: groups
       .map((g) => ({ ...g, lines: g.lines.map((l) => ({ ...l, hours: l.hours.map((h) => (h === 0 ? "" : h)) })).filter((l) => lineTotal(l) > 0) }))
       .filter((g) => g.lines.length),

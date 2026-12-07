@@ -56,6 +56,12 @@ const ROWS: Row[] = [
   ["E260360", "NMP", "Peak Gas Operating", "Site 4", "DP", "BJ", "ddddd", "Delivered", "Billing", 8, "Nov 20", false, "", "Prelim only, bill 50%", "", "", "", 52],
   ["E260352", "AMB", "Juniper Basin Energy", "Well 17", "AR", "BJ", "ddnnd", "Delivered", "Billing", 12, "Nov 14", false, "", "", "", "", "", 36],
   ["E260348", "CR", "Sagebrush Midstream", "Unit 1", "SL", "VR", "ddnnd", "Delivered", "Billing", 3, "Nov 26", false, "", "Invoice 4471 sent 11/28", "", "", "", 24],
+  // Finished jobs, for the WO Log (D202): closed rows show green, cancelled rows grey.
+  ["E260341", "NMP", "Ridgeline Energy", "Pad 7", "MK", "BJ", "ddddd", "Closed", "None", 20, "Nov 6", false, "", "", "", "", "", 61],
+  ["E260338", "AMB", "Mesa Midstream", "CS-2", "AR", "BJ", "ddnnd", "Closed", "None", 24, "Nov 3", false, "", "", "", "", "", 29],
+  ["E260335", "SIG", "Sagebrush Midstream", "Unit 3", "DP", "VR", "ddnnd", "Closed", "None", 30, "Oct 28", false, "", "", "", "", "", 44],
+  ["E260331", "NIA", "Juniper Basin Energy", "Well 12", "SL", "BJ", "dnddd", "Closed", "None", 35, "Oct 22", false, "", "", "", "", "", 58],
+  ["E260344", "AMB", "Peak Gas Operating", "Site 2", "TW", "", "dnnnn", "Cancelled", "None", 18, "—", false, "", "Customer cancelled the study", "", "", "", 3],
 ];
 
 const HANDED_OFF: WorkOrder[] = ROWS.map((a) => ({
@@ -150,9 +156,12 @@ export const WORK_ORDERS: WorkOrder[] = [...HANDED_OFF, ...EXTRA_WOS]
 export const customerSite = (w: WorkOrder) => `${w.customer} — ${w.site}`;
 export const findWO = (id: string | undefined) => WORK_ORDERS.find((w) => w.wo === id);
 
+/** Delivered, closed and cancelled jobs are finished: off the Schedule, no new hours. */
+export const isDone = (status: string) => status === "Delivered" || status === "Closed" || status === "Cancelled";
+
 /** Active jobs in priority order: on-hold jobs drop out of the numbering and go to the bottom (D51). */
 export function prioritised(list: WorkOrder[] = WORK_ORDERS) {
-  const active = list.filter((w) => w.status !== "Delivered");
+  const active = list.filter((w) => !isDone(w.status));
   const ordered = [...active.filter((w) => w.flag !== "hold"), ...active.filter((w) => w.flag === "hold")];
   let n = 0;
   return ordered.map((w) => ({ ...w, priority: w.flag === "hold" ? "—" : String(++n) }));

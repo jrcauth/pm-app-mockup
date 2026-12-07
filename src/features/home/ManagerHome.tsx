@@ -1,8 +1,8 @@
 import { useNavigate } from "react-router-dom";
 import { usePersona } from "@/app/mockup";
-import { Button, holderTone, MenuItem, Popover, StatTile, TypeTag, useToast } from "@/ui";
+import { Button, MenuItem, Popover, TypeTag, useToast } from "@/ui";
 import { customerSite, PEOPLE, prioritised, WHO_HAS_ROOM, type WorkOrder } from "@/mock/data";
-import { ACTIVE_JOBS_LABEL, DATA_HEALTH, MANAGER_TILES, TIME_WAITING, TODAY_LABEL } from "./data";
+import { ACTIVE_JOBS_LABEL, DATA_HEALTH, TIME_WAITING, TODAY_LABEL } from "./data";
 import { Greeting, HolderChip, HomeBody, ListCard, ListRow, PlainCard } from "./parts";
 
 const ENGINEERS = PEOPLE.filter((p) => p.role === "Engineer" && p.department === "Engineering" && p.active);
@@ -42,7 +42,14 @@ function AssignMenu({ wo }: { wo: WorkOrder }) {
   );
 }
 
-/** Manager and super-user home: tiles that open the Schedule, unassigned, stuck, team hours, approvals. */
+// Days from the sample "today" (Dec 2 2026) to a due date such as "Dec 9" or "Jan 8".
+const MONTH: Record<string, number> = { Nov: -1, Dec: 0, Jan: 1 };
+const daysOut = (due: string) => {
+  const [m, d] = due.split(" ");
+  return m in MONTH ? (MONTH[m] === 0 ? +d - 2 : MONTH[m] < 0 ? +d - 32 : +d + 29) : Infinity;
+};
+
+/** Manager and super-user home: lists only, like the engineer's (D198). Unassigned, due, stuck, team hours, approvals. */
 export function ManagerHome() {
   const me = usePersona();
   const nav = useNavigate();
@@ -50,27 +57,15 @@ export function ManagerHome() {
   const ordered = prioritised();
   const unassigned = ordered.filter((w) => !w.eng);
   const stuck = ordered.filter((w) => w.days > 14);
+  const dueSoon = ordered.filter((w) => w.dueLate || daysOut(w.due) <= 14).sort((a, b) => daysOut(a.due) - daysOut(b.due));
 
   return (
     <HomeBody>
       <Greeting title={`Good morning, ${me.first}`} meta={`${TODAY_LABEL} · ${ACTIVE_JOBS_LABEL}`} />
 
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
-        {MANAGER_TILES.map((t) => (
-          <StatTile
-            key={t.label}
-            label={t.label}
-            value={t.n}
-            valueColor={t.tone === "danger" ? "var(--danger)" : t.tone ? holderTone(t.tone).fg : undefined}
-            cta={`${t.cta} →`}
-            onClick={() => nav(`/schedule?view=${t.view}`)}
-          />
-        ))}
-      </div>
-
       <div className="grid grid-cols-[repeat(auto-fit,minmax(400px,1fr))] items-start gap-4">
         <div className="flex min-w-0 flex-col gap-4">
-          <ListCard title="Unassigned" aside="assigning offers to start the job">
+          <ListCard title="Unassigned" badge={unassigned.length}>
             {unassigned.map((w) => (
               <ListRow key={w.wo} onClick={() => open(w)}>
                 <TypeTag type={w.type} />
@@ -83,7 +78,23 @@ export function ManagerHome() {
             ))}
           </ListCard>
 
-          <ListCard title="Stuck, and with whom" aside="over 14 days in one status">
+          <ListCard title="Overdue and due soon" badge={dueSoon.length}>
+            {dueSoon.slice(0, 8).map((w) => (
+              <ListRow key={w.wo} onClick={() => open(w)} className="grid grid-cols-[64px_84px_minmax(0,1fr)_auto] gap-2.5 py-[9px]">
+                <b className={w.dueLate ? "text-danger" : "text-ink"}>{w.due}</b>
+                <b className="text-ink">{w.wo}</b>
+                <span className="ellipsis">{w.status}</span>
+                <HolderChip holder={w.holder}>{w.holder}</HolderChip>
+              </ListRow>
+            ))}
+            {dueSoon.length > 8 && (
+              <ListRow onClick={() => nav("/schedule?view=due")}>
+                <span className="font-semibold text-brand">View all {dueSoon.length} →</span>
+              </ListRow>
+            )}
+          </ListCard>
+
+          <ListCard title="Stuck over 14 days" badge={stuck.length}>
             {stuck.map((w) => (
               <ListRow key={w.wo} onClick={() => open(w)}>
                 <b className="text-ink">{w.wo}</b>
@@ -99,7 +110,6 @@ export function ManagerHome() {
           <PlainCard>
             <div className="flex items-baseline">
               <h2 className="m-0 text-section text-ink">Team this week</h2>
-              <span className="ml-auto text-small text-muted">active jobs · hours logged this week</span>
             </div>
             {WHO_HAS_ROOM.map((p) => {
               // Bars compare people to each other, not to a 40 h week (D185).

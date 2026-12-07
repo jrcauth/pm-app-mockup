@@ -56,7 +56,6 @@ function Admin() {
     <Page className="pb-8">
       <PageHeader
         title="Admin"
-        meta="Statuses, tasks, fields and pick lists are locked setup. They change only in a release, and every change is logged."
       >
         <Tabs items={items} active={tab} onChange={(k) => nav(`/admin/${k}`)} />
         {tab === "users" && <PeopleTab people={people} setPeople={setPeople} />}

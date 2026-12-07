@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { CornerDownLeft, Search } from "lucide-react";
 import { CUSTOMERS, WORK_ORDERS, customerSite } from "@/mock/data";
-import { StatusPill, TypeTag, cx, type Holder } from "@/ui";
+import { StatusPill, TypeTag, cx, useToast, type Holder } from "@/ui";
 import { NAV } from "./personas";
 import { usePersona } from "./mockup";
 import { useActions } from "./actions";
+import { addTodo } from "@/features/todos/store";
+import { dueLabel, parseQuickAdd } from "@/features/todos/dates";
 
 // ⌘K / Ctrl+K search: WO#, customer, site, plus pages and the two create actions (README "App shell").
 interface Hit {
@@ -25,6 +27,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const nav = useNavigate();
   const persona = usePersona();
   const { openNewWO } = useActions();
+  const toast = useToast();
+  // On a WO page, a to-do added from here is linked to that job.
+  const hereWo = decodeURIComponent(useLocation().pathname.match(/^\/wo\/([^/]+)/)?.[1] ?? "") || undefined;
 
   useEffect(() => { if (open) { setQ(""); setI(0); setTimeout(() => input.current?.focus(), 0); } }, [open]);
 
@@ -48,8 +53,15 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { group: "Create" as const, key: "log", label: "Log time", sub: "Add a work order to this week's timesheet", run: go("/time?add=1") },
       ...(persona.canNewWO ? [{ group: "Create" as const, key: "new", label: "New work order", run: () => { onClose(); openNewWO(); } }] : []),
     ].filter((h) => !s || h.label.toLowerCase().includes(s));
-    return [...wos, ...customers, ...pages, ...create];
-  }, [q, persona, nav, onClose, openNewWO]);
+    // Anything typed can be saved as a private to-do ("call the customer fri").
+    const p = parseQuickAdd(q);
+    const wo = p.wo ?? hereWo;
+    const todo: Hit[] = p.text && s.length > 3 ? [{
+      group: "Create", key: "todo", label: "Add to-do", sub: `“${p.text}”${wo ? ` · ${wo}` : ""}${p.due !== undefined ? ` · due ${dueLabel(p.due)}` : ""} · only you see it`,
+      run: () => { const undo = addTodo({ owner: persona.initials, text: p.text, wo, due: p.due }); toast.show("To-do added", undo); onClose(); },
+    }] : [];
+    return [...wos, ...customers, ...pages, ...create, ...todo];
+  }, [q, persona, nav, onClose, openNewWO, hereWo, toast]);
 
   if (!open) return null;
   const pick = hits[Math.min(i, hits.length - 1)];

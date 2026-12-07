@@ -3,10 +3,9 @@ import type { WorkOrder } from "@/mock/data";
 import { useActions } from "@/app/actions";
 import { Button, Dialog, Field, StatusPill, TextArea, holderTone, useToast, type Holder } from "@/ui";
 import { statusGroups, waysOut } from "./data";
-import { RoundChips } from "./NextSteps";
 import { FloatingMenu, MenuDivider, MenuGroup, MenuOption } from "./FloatingMenu";
 
-// StatusPill ▾ opens the grouped picker: Next, then by stage, then Put on hold and Cancel WO… (README component inventory).
+// StatusPill ▾ opens the picker: Next, then every status in order (no stage headings, D205), then Put on hold and Cancel WO… (README component inventory).
 // Anyone can move a job (D56). Every pick opens the status change box (D171); a jump ahead asks about the skipped milestones (D132).
 export function StatusPicker({ w, size = "md" }: { w: WorkOrder; size?: "sm" | "md" }) {
   const toast = useToast();
@@ -18,10 +17,7 @@ export function StatusPicker({ w, size = "md" }: { w: WorkOrder; size?: "sm" | "
       <FloatingMenu
         width={280}
         trigger={(toggle) => (
-          <span className="inline-flex min-w-0 max-w-full items-center gap-1">
-            <StatusPill status={w.status} holder={w.holder} size={size} picker onClick={toggle} />
-            <RoundChips w={w} />
-          </span>
+          <StatusPill status={w.status} holder={w.holder} size={size} picker onClick={toggle} />
         )}
       >
         {(close) => (
@@ -37,9 +33,9 @@ export function StatusPicker({ w, size = "md" }: { w: WorkOrder; size?: "sm" | "
                 <MenuDivider />
               </>
             )}
-            {statusGroups(w).map((g) => (
+            {statusGroups(w).map((g, i) => (
               <div key={g.stage}>
-                <MenuGroup>{g.stage}</MenuGroup>
+                {i > 0 && <MenuDivider />}
                 {g.statuses.map((s) => {
                   const current = s.status === w.status;
                   return (

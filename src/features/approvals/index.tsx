@@ -2,15 +2,15 @@ import { useState } from "react";
 import type { ScreenOption } from "@/app/mockup";
 import { Page } from "@/app/Shell";
 import {
-  Button, Dialog, EmptyState, Field, MenuItem, PageHeader, TextArea, TimesheetPill, WheatCard, cx, useToast,
+  Button, Dialog, EmptyState, Field, MenuItem, PageHeader, TextArea, TimesheetPill, cx, useToast,
   type Holder, type TimesheetState,
 } from "@/ui";
-import { APPROVALS, DAYS } from "@/mock/data";
+import { APPROVALS, DAYS, isDone } from "@/mock/data";
 import { WeekGrid } from "@/features/time/WeekGrid";
 import { WeekNav } from "@/features/time/WeekNav";
 import { FloatingMenu } from "@/features/time/FloatingMenu";
-import { buckets, insertGroup, isGeneral, lineTotal, weekOf, type Week, type WeekLine } from "@/features/time/week";
-import { buildWeek, checksFor } from "./reviewWeek";
+import { buckets, insertGroup, isGeneral, lineTotal, offHrs, weekOf, type Week, type WeekLine } from "@/features/time/week";
+import { buildWeek } from "./reviewWeek";
 
 // Week under review is Nov 23 (one before the current week in My time).
 const REVIEW_OFFSET = -1;
@@ -41,7 +41,6 @@ function Approvals() {
   const week = weeks[sel];
   const state = states[sel];
   const b = buckets(week);
-  const checks = checksFor(week);
   const canEdit = state === "Submitted";
   const startState = APPROVALS.find((p) => p.name === sel)?.state;
   const when = state === startState ? WHEN[sel]
@@ -73,7 +72,7 @@ function Approvals() {
   };
   /** Where a line can move: the other open WOs on this week, plus General. */
   const targetsFor = (gi: number, near?: string): Target[] => {
-    const wos = week.groups.filter((g, i) => i !== gi && !isGeneral(g) && g.status !== "Delivered");
+    const wos = week.groups.filter((g, i) => i !== gi && !isGeneral(g) && !isDone(g.status ?? ""));
     const close = near ? wos.filter((g) => g.title.startsWith(near)) : [];
     const list: Target[] = close.length ? close : wos;
     return isGeneral(week.groups[gi]) || close.length ? list : [...list, { wo: "General", title: "" }];
@@ -119,7 +118,6 @@ function Approvals() {
       {isReviewWeek ? APPROVALS.map((p) => {
         const w = weeks[p.name];
         const pb = buckets(w);
-        const n = checksFor(w).length;
         const t = pb.total || 1;
         const on = p.name === sel;
         return (
@@ -143,7 +141,6 @@ function Approvals() {
             </span>
             <span className="text-small text-muted">
               {pb.total} h · WO {pb.wo} · OOS {pb.oos} · General {pb.general}
-              {n > 0 && <b className="text-danger"> · {n} to check</b>}
             </span>
           </button>
         );
@@ -176,8 +173,8 @@ function Approvals() {
   // ----- right side -----
   const nothing = state === "Nothing logged" || b.total === 0;
   const holidays = week.off.filter((o) => o === "Hol").length;
-  const pto = week.off.filter((o) => o && o !== "Hol").length;
-  const offText = [holidays && `${holidays} company holiday${holidays > 1 ? "s" : ""}`, pto && `${pto} day${pto > 1 ? "s" : ""} PTO`].filter(Boolean).join(" · ") || "none";
+  const pto = week.off.reduce((s, _, d) => s + offHrs(week, d), 0);
+  const offText = [holidays && `${holidays} company holiday${holidays > 1 ? "s" : ""}`, pto && `${pto} h time off`].filter(Boolean).join(" · ") || "none";
 
   const neutral =
     state === "Submitted" ? <Button variant="neutral" onClick={() => setDialog({ mode: "send", text: "" })}>Send week back…</Button>
@@ -185,28 +182,27 @@ function Approvals() {
     : state === "Sent back" ? null
     : <Button variant="neutral" onClick={() => toast.show(`Reminder sent to ${sel}`)}>Send a reminder</Button>;
 
+  // One line is sent back or moved from its own menu (D196): no links printed on every row.
   const lineActions = (l: WeekLine, gi: number, li: number) => {
     if (!canEdit) return <span />;
     const targets = targetsFor(gi);
     return (
-      <span className="flex items-center justify-end gap-1 whitespace-nowrap text-small text-muted">
-        <button
-          type="button"
-          onClick={() => editWeek(l.sentBack ? `Kept ${l.task}` : `Sent ${l.task} back to ${first(sel)}`, patchLine(gi, li, { sentBack: !l.sentBack }))}
-          className={cx("hover:text-brand", l.sentBack && "font-semibold text-danger")}
+      <span className="flex items-center justify-end gap-2 whitespace-nowrap">
+        {l.sentBack && <span className="text-small font-semibold text-danger">sent back</span>}
+        <FloatingMenu
+          align="right"
+          trigger={(t) => <button type="button" onClick={t} aria-label="Line actions" style={{ color: "var(--chart-5)" }} className="h-7 w-7 rounded-full hover:bg-mist">⋯</button>}
         >
-          {l.sentBack ? "↩ sent" : "↩ send"}
-        </button>
-        <span>·</span>
-        <FloatingMenu align="right" trigger={(t) => <button type="button" onClick={t} className="hover:text-brand">⇄ move</button>}>
           {(close) => (
             <>
+              <MenuItem onClick={() => { close(); editWeek(l.sentBack ? `Kept ${l.task}` : `Sent ${l.task} back to ${first(sel)}`, patchLine(gi, li, { sentBack: !l.sentBack })); }}>
+                {l.sentBack ? "Keep this line" : "Send this line back"}
+              </MenuItem>
               {targets.map((to) => (
                 <MenuItem key={to.wo} onClick={() => { close(); moveLine(gi, li, to, isGeneral(to) ? { oos: false } : {}); }}>
-                  <b>{to.wo}</b> <span className="text-muted">{to.title}</span>
+                  Move to <b>{to.wo}</b> <span className="text-muted">{to.title}</span>
                 </MenuItem>
               ))}
-              {!targets.length && <MenuItem muted>No other open work orders</MenuItem>}
             </>
           )}
         </FloatingMenu>
@@ -241,56 +237,10 @@ function Approvals() {
           }
         />
         <div className="flex flex-col gap-3 px-6 pt-3">
-          <div className="text-small text-muted">
-            Approving confirms the hours are coded to the right work order, task and bucket. Approved hours lock and start counting on dashboards.
-          </div>
-
           {state === "Sent back" && reasons[sel] && (
-            <WheatCard title="Sent back">
-              <span>“{reasons[sel]}” · waiting for {first(sel)} to fix and resubmit.</span>
-            </WheatCard>
-          )}
-          {state === "Draft" && <div className="text-small text-muted">Not submitted yet. These are draft hours.</div>}
-
-          {checks.length > 0 && canEdit && (
-            <WheatCard title={<span className="label-caps" style={{ color: "var(--holder-customer-fg)" }}>Check before approving · {checks.length}</span>}>
-              <div className="flex flex-col gap-2">
-                {checks.map((c) => {
-                  const g = week.groups[c.gi];
-                  const l = g.lines[c.li];
-                  const near = l.note?.split(" ")[0];
-                  return (
-                    <div key={l.id} className="flex items-center gap-3">
-                      <span className="flex-1 text-ink">{c.text}</span>
-                      {c.general ? (
-                        <FloatingMenu align="right" trigger={(t) => <Button size="sm" variant="secondary" onClick={t}>{c.action}</Button>}>
-                          {(close) => (
-                            <>
-                              {targetsFor(c.gi, near).map((to) => (
-                                <MenuItem key={to.wo} onClick={() => { close(); moveLine(c.gi, c.li, to); }}>
-                                  <b>{to.wo}</b> <span className="text-muted">{to.title}</span>
-                                </MenuItem>
-                              ))}
-                            </>
-                          )}
-                        </FloatingMenu>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => moveLine(c.gi, c.li, { wo: `${g.wo} R2`, title: g.title, status: "Request Received", holder: "Urban" }, { oos: false })}
-                        >
-                          {c.action}
-                        </Button>
-                      )}
-                      <button type="button" className="text-small text-muted hover:text-brand" onClick={() => editWeek("Dismissed", patchLine(c.gi, c.li, { flagged: false }))}>
-                        Dismiss
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </WheatCard>
+            <div className="rounded-card border border-danger bg-danger-bg px-3.5 py-2.5 text-ink">
+              <b className="text-danger">Sent back</b> “{reasons[sel]}” · waiting for {first(sel)} to fix and resubmit.
+            </div>
           )}
 
           {nothing ? (

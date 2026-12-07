@@ -117,6 +117,10 @@ export interface Invoice { no: string; date: string }
 /** Invoice rows already recorded, by WO. Date sent + invoice # only; no amounts (D63). */
 export const INVOICES: Record<string, Invoice[]> = {
   E260348: [{ no: "4471", date: "Nov 28" }],
+  E260341: [{ no: "4466", date: "Nov 12" }],
+  E260338: [{ no: "4459", date: "Nov 9" }],
+  E260335: [{ no: "4448", date: "Nov 2" }, { no: "4453", date: "Nov 5" }],
+  E260331: [{ no: "4440", date: "Oct 29" }],
 };
 export const NEXT_INVOICE_NO = 4472;
 export const MEDIAN_DELIVERED_TO_INVOICED = "6 d";

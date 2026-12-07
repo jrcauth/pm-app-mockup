@@ -10,10 +10,11 @@ import { STAGE_LABELS, type Holder } from "@/ui";
 export type GroupKey = "none" | "engineer" | "status" | "customer" | "type" | "stage";
 /** "priority" (the dragged order), or a column and a direction: "due:asc", "days:desc" … (click a heading to sort). */
 export type SortKey = "priority" | `${ColKey | "wo"}:${"asc" | "desc"}`;
-export type Scope = "active" | "mine" | "delivered" | "all";
+export type Scope = "active" | "mine" | "delivered" | "closed" | "all";
 export type QuickKey = "overdue" | "due14" | "stuck" | "missing" | "unassigned";
 export type ColKey =
   | "type" | "cs" | "eng" | "qc" | "stage" | "status" | "days" | "due" | "next" | "note" | "hours"
+  | "customer" | "site" | "delivered" | "invoice" | "invoiceDate" | "billingComment"
   | "industry" | "phase" | "contact" | "scope" | "created" | "monitors" | "plannedDeploy" | "studyLength" | "actualDeploy" | "actualPickup" | "daysDeployed";
 
 export interface ViewState {
@@ -31,22 +32,25 @@ export interface ViewState {
 export interface ViewDef { key: string; label: string; state: ViewState; custom?: boolean; shared?: boolean; hint: string }
 
 /** Every column the list can show (N75), grouped for the Columns menu. # and WO are always first; Customer — site and Status can move but not be hidden. */
-export const ALL_COLS: { key: ColKey; label: string; group: "Job" | "People and dates" | "Field work" | "Progress"; locked?: boolean }[] = [
+export const ALL_COLS: { key: ColKey; label: string; group: "Job" | "People and dates" | "Field work" | "Progress" | "Billing"; locked?: boolean }[] = [
   { key: "type", label: "Type", group: "Job" }, { key: "cs", label: "Customer — site", group: "Job", locked: true },
+  { key: "customer", label: "Customer", group: "Job" }, { key: "site", label: "Site", group: "Job" },
   { key: "industry", label: "Industry", group: "Job" }, { key: "phase", label: "Phase of operation", group: "Job" },
   { key: "scope", label: "Scope description", group: "Job" }, { key: "contact", label: "Customer contact", group: "Job" },
   { key: "eng", label: "Engineer", group: "People and dates" }, { key: "qc", label: "QC reviewer", group: "People and dates" },
   { key: "due", label: "Client due", group: "People and dates" }, { key: "created", label: "Date created", group: "People and dates" },
-  { key: "stage", label: "Stage track", group: "Progress" }, { key: "status", label: "Status", group: "Progress", locked: true },
+  { key: "status", label: "Status", group: "Progress", locked: true },
   { key: "days", label: "Days in status", group: "Progress" }, { key: "next", label: "Next step", group: "Progress" },
   { key: "note", label: "Latest note", group: "Progress" }, { key: "hours", label: "Hours logged", group: "Progress" },
   { key: "monitors", label: "Monitors", group: "Field work" }, { key: "plannedDeploy", label: "Planned deploy", group: "Field work" },
   { key: "studyLength", label: "Study length", group: "Field work" }, { key: "actualDeploy", label: "Actual deploy", group: "Field work" },
   { key: "actualPickup", label: "Actual pickup", group: "Field work" }, { key: "daysDeployed", label: "Days deployed", group: "Field work" },
+  { key: "delivered", label: "Report provided", group: "Billing" }, { key: "invoiceDate", label: "Invoice sent", group: "Billing" }, { key: "invoice", label: "Invoice #", group: "Billing" },
+  { key: "billingComment", label: "Billing comment", group: "Billing" },
 ];
 // QC reviewer is off the main rows (who has the ball shows in the status colour); it is on in the views about QC.
-const DEFAULT_COLS: ColKey[] = ["type", "cs", "eng", "stage", "status", "days", "due", "next", "note"];
-const WITH_QC: ColKey[] = ["type", "cs", "eng", "qc", "stage", "status", "days", "due", "next", "note"];
+const DEFAULT_COLS: ColKey[] = ["type", "cs", "eng", "status", "days", "due", "next", "note"];
+const WITH_QC: ColKey[] = ["type", "cs", "eng", "qc", "status", "days", "due", "next", "note"];
 
 const base: ViewState = { scope: "active", group: "none", sort: "priority", cols: DEFAULT_COLS, eng: [], type: [], customer: [], status: [], quick: [] };
 const v = (s: Partial<ViewState>): ViewState => ({ ...base, ...s });
@@ -69,11 +73,15 @@ export const VIEW_ALIASES: Record<string, { view: string; patch?: Partial<ViewSt
   stuck: { view: "call", patch: { quick: ["stuck"], sort: "days:desc" } },
 };
 
+// The WO Log (D194, D202): the full register, newest WO# first, with the Excel WO Log's columns in its order.
+// Same table of work orders as the Schedule; different columns for a different job. No priority number or drag.
+const LOG_COLS: ColKey[] = ["created", "customer", "site", "eng", "type", "due", "status", "delivered", "invoiceDate", "invoice", "billingComment", "hours"];
+const log = (s: Partial<ViewState>): ViewState => v({ sort: "wo:desc", cols: LOG_COLS, ...s });
 export const REGISTER_VIEWS: ViewDef[] = [
-  { key: "all", label: "All WOs", state: v({ scope: "all" }), hint: "Every work order: active by priority, then delivered." },
-  { key: "active", label: "Active", state: v({}), hint: "Every job not yet delivered." },
-  { key: "unassigned", label: "Unassigned", state: v({ quick: ["unassigned"] }), hint: "No engineer yet." },
-  { key: "billing", label: "Billing queue", state: v({ scope: "delivered", sort: "days:desc", cols: ["type", "cs", "eng", "status", "days", "note", "hours"] }), hint: "Delivered, longest since delivery first." },
+  { key: "all", label: "All WOs", state: log({ scope: "all" }), hint: "Every work order, newest first." },
+  { key: "open", label: "Open", state: log({}), hint: "Not yet delivered." },
+  { key: "ready", label: "Ready to invoice", state: log({ scope: "delivered" }), hint: "Delivered and not closed: the pink rows." },
+  { key: "closed", label: "Closed", state: log({ scope: "closed" }), hint: "Invoiced and closed: the green rows." },
 ];
 
 export const QUICK: { key: QuickKey; label: string; test: (w: WorkOrder) => boolean }[] = [
@@ -124,7 +132,7 @@ export const BUCKETS: { key: Bucket; label: string; holder: Holder; hint: string
 /** Which status group a job is in. Built on the status kinds in 03 plus who has the ball. */
 export function bucketOf(w: WorkOrder): Bucket {
   if (w.flag === "hold") return "hold";
-  if (w.status === "Delivered" || w.status === "Closed") return "done";
+  if (w.status === "Delivered" || w.status === "Closed" || w.status === "Cancelled") return "done";
   const k = statusKind(w.status);
   if (k === "Customer") return "customer";
   if (w.holder === "QC") return "qc";
@@ -146,7 +154,7 @@ export function sortWords(s: string) {
   const p = parseSort(s);
   return p.col === "priority" ? "priority order" : `sorted by ${colLabel(p.col)} ${p.dir === "asc" ? "↑" : "↓"}`;
 }
-const SCOPE_WORDS: Record<Scope, string> = { active: "Active jobs", mine: "My jobs", delivered: "Delivered", all: "All WOs" };
+const SCOPE_WORDS: Record<Scope, string> = { active: "Active jobs", mine: "My jobs", delivered: "Delivered, not closed", closed: "Closed", all: "All WOs" };
 /** A view in words, for the view menu and the "this view is" line: "Active jobs · grouped by engineer · priority order". */
 export function describe(s: ViewState): string {
   const f: string[] = [];
@@ -209,7 +217,7 @@ function normSort(s: string): SortKey {
 /** Views saved before columns could move had no Customer — site or Status entry: put them back in their old place. */
 function withFixed(cols: ColKey[]): ColKey[] {
   const out = [...cols];
-  if (!out.includes("cs")) out.splice(out.includes("type") ? out.indexOf("type") + 1 : 0, 0, "cs");
+  if (!out.includes("cs") && !out.includes("customer")) out.splice(out.includes("type") ? out.indexOf("type") + 1 : 0, 0, "cs");
   if (!out.includes("status")) { const i = out.findIndex((c) => c === "days" || c === "due" || c === "next"); out.splice(i < 0 ? out.length : i, 0, "status"); }
   return out;
 }
@@ -221,7 +229,7 @@ export function loadCustom(register: boolean): ViewDef[] {
     // Views saved before 2026-12-04 may still say group "waiting" or lack the status filter.
     return (JSON.parse(localStorage.getItem(STORE) ?? "[]") as (ViewDef & { register?: boolean })[])
       .filter((x) => !!x.register === register)
-      .map((x) => ({ ...x, state: { ...base, ...x.state, group: (x.state.group as string) === "waiting" ? "status" : x.state.group, cols: withFixed(x.state.cols ?? base.cols), sort: normSort(x.state.sort) } }));
+      .map((x) => ({ ...x, state: { ...base, ...x.state, group: (x.state.group as string) === "waiting" ? "status" : x.state.group, cols: withFixed((x.state.cols ?? base.cols).filter((c) => c !== "stage")), sort: normSort(x.state.sort) } }));
   } catch { return []; }
 }
 export function saveCustom(register: boolean, list: ViewDef[]) {

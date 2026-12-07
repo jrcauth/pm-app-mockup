@@ -89,7 +89,7 @@ export function StatusChangeDialog({ wo, to, onClose, onConfirm }: {
     >
       <div onKeyDown={onKey} className="flex flex-col gap-3.5">
         {kind === "back" && (
-          <div className="rounded-input border border-wheat-line bg-wheat px-3 py-2 text-small text-body">
+          <div className="rounded-input bg-canvas px-3 py-2 text-small text-body">
             <b className="text-ink">{backText}</b> Milestones keep their first dates.
           </div>
         )}

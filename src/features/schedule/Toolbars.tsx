@@ -39,7 +39,7 @@ export interface Ctl {
 
 const GROUPS: { key: GroupKey; label: string }[] = [
   { key: "none", label: "No grouping" }, { key: "engineer", label: "Engineer" }, { key: "status", label: "Status" },
-  { key: "customer", label: "Customer" }, { key: "type", label: "WO type" }, { key: "stage", label: "Stage" },
+  { key: "customer", label: "Customer" }, { key: "type", label: "WO type" },
 ];
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 const bucketOpts = (ctl: Ctl) => BUCKETS.filter((b) => b.key !== "done" || ctl.register).map((b) => ({ key: b.key, label: b.label }));
@@ -142,7 +142,7 @@ function ActiveFilters({ ctl }: { ctl: Ctl }) {
     ...state.quick.map((k) => ({ label: QUICK.find((x) => x.key === k)!.label, remove: () => ctl.toggleQuick(k) })),
   ];
   if (!chips.length) {
-    return <span className="text-small text-muted">Click a column heading to sort it. Hover a heading and click its ▾ to filter.</span>;
+    return null;
   }
   return (
     <>
@@ -157,7 +157,7 @@ function Changed({ ctl, label = "Changed" }: { ctl: Ctl; label?: string }) {
   if (!ctl.dirty && !ctl.q) return null;
   return (
     <span className="flex flex-none items-center gap-2.5 text-small">
-      <span className="flex items-center gap-1.5 text-muted"><i className="h-1.5 w-1.5 rounded-full bg-signal" />{label}</span>
+      <span className="flex items-center gap-1.5 text-muted"><i className="h-1.5 w-1.5 rounded-full bg-brand" />{label}</span>
       {custom(ctl) && ctl.dirty && <button onClick={ctl.updateView} className="font-semibold text-brand hover:text-brand-dark">Update “{ctl.view.label}”</button>}
       {ctl.dirty && <button onClick={ctl.startSave} className="font-semibold text-brand hover:text-brand-dark">Save as new view</button>}
       <button onClick={ctl.reset} className="font-semibold text-muted hover:text-ink">Reset</button>
@@ -262,12 +262,8 @@ export function BarTabs({ ctl }: { ctl: Ctl }) {
           );
         })}
       </div>
-      {/* The panel belongs to the active tab: what it shows, in words, and the settings themselves. */}
-      <div className={cx("flex flex-col gap-2 rounded-b-card rounded-tr-card border bg-mist px-3 py-2.5", edited ? "border-dashed border-line-strong" : "border-line")}>
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small">
-          <span className="text-muted">{edited ? "Showing" : "This view shows"}</span>
-          <span className="font-semibold text-ink">{describe(ctl.state)}{ctl.q && ` · matching “${ctl.q}”`}</span>
-        </div>
+      {/* Under the tabs: the filters that are on, then Group and Save as view. No panel and no explaining text (D199). */}
+      <div className="flex flex-col gap-2 border-t border-line pt-2">
         <div className="flex min-h-[26px] flex-wrap items-center gap-2">
           <ActiveFilters ctl={ctl} />
           <span className="flex-1" />

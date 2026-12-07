@@ -57,11 +57,14 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
 
   // ---------- Rows ----------
   const ranked = rank(all, order);
-  const delivered: RankedWO[] = all.filter((w) => w.status === "Delivered").map((w) => ({ ...w, priority: "" }));
+  const plain = (list: typeof all): RankedWO[] => list.map((w) => ({ ...w, priority: "" }));
+  const delivered = plain(all.filter((w) => w.status === "Delivered"));
+  const finished = plain(all.filter((w) => w.status === "Closed" || w.status === "Cancelled"));
   const scoped: RankedWO[] =
+    state.scope === "closed" ? finished.filter((w) => w.status === "Closed") :
     state.scope === "mine" ? ranked.filter((w) => w.eng === persona.initials || w.qc === persona.initials)
     : state.scope === "delivered" ? delivered
-    : state.scope === "all" ? [...ranked, ...delivered]
+    : state.scope === "all" ? [...ranked, ...delivered, ...finished]
     : ranked;
   const text = q.trim().toLowerCase();
   const passes = (w: RankedWO, skip?: "status" | QuickKey) =>
@@ -86,14 +89,14 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
     [scoped, state, text], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  const peek = sel ? [...ranked, ...delivered].find((w) => w.wo === sel) : undefined;
+  const peek = sel ? [...ranked, ...delivered, ...finished].find((w) => w.wo === sel) : undefined;
   const open = (id: string) => nav(woPath(id));
   const anyFilter = !!text || state.eng.length + state.type.length + state.customer.length + state.status.length + state.quick.length > 0;
   const customers = [...new Set(scoped.map((w) => w.customer))].sort();
   const engOptions = [...ENGINEERS.map((p) => ({ key: p.initials, label: p.name })), { key: "", label: "Unassigned" }];
   const can = useCan();
   // Only managers and the super user reorder priority (D181); engineers see the order without drag handles.
-  const canDrag = can.priority && state.sort === "priority" && state.scope !== "delivered";
+  const canDrag = can.priority && state.sort === "priority" && !register;
 
   // Keyboard: Esc closes the peek.
   useEffect(() => {
@@ -158,7 +161,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
     switch (col) {
       case "eng": return { sections: [list(engOptions, state.eng, (eng) => set({ eng }))], active: state.eng.length > 0, clear: () => set({ eng: [] }) };
       case "type": return { sections: [list(ctl.typeOptions, state.type, (type) => set({ type }))], active: state.type.length > 0, clear: () => set({ type: [] }) };
-      case "cs": return { sections: [list(ctl.customerOptions, state.customer, (customer) => set({ customer }), "Customer")], active: state.customer.length > 0, clear: () => set({ customer: [] }) };
+      case "cs": case "customer": return { sections: [list(ctl.customerOptions, state.customer, (customer) => set({ customer }), "Customer")], active: state.customer.length > 0, clear: () => set({ customer: [] }) };
       case "status": return {
         sections: [
           list(BUCKETS.filter((b) => b.key !== "done" || register).map((b) => ({ key: b.key, label: b.label })), state.status, (st) => set({ status: st as Bucket[] }), "Status"),
@@ -186,7 +189,7 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
     <div className="flex min-w-0 flex-1">
       <main className="min-w-0 flex-1 overflow-auto">
         <PageHeader
-          title={register ? "Work orders" : "Schedule"}
+          title={register ? "WO Log" : "Schedule"}
           meta={plural(rows.length, "job")}
           actions={
             <>
@@ -215,15 +218,11 @@ export function ScheduleList({ register, bar = "tabs" }: { register?: boolean; b
             sort={state.sort}
             onSort={(sort) => set({ sort })}
             filterFor={filterFor}
+            register={register}
           />
           {rows.length === 0 && (
             <div className="px-3 py-6 text-center text-muted">{anyFilter ? "No jobs match these filters." : state.scope === "mine" ? "Nothing in your queue." : "No jobs in this view."}</div>
           )}
-          <div className="mt-2 flex-none text-small text-muted">
-            {canDrag
-              ? "Drag ⋮⋮ to reorder; the app renumbers 1–N. Click a row to peek, double-click to open. Click a group header to fold it."
-              : "Click a row to peek, double-click to open."}
-          </div>
         </div>
       </main>
 
@@ -266,7 +265,6 @@ function SaveViewDialog({ open, onClose, onSave, onUpdate, from, state, search, 
       open={open}
       onClose={onClose}
       title="Save as a view"
-      subtitle={<span className="text-small text-muted">A view is these settings with a name. Pick it later and they come back in one click. The jobs themselves are not copied.</span>}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>

@@ -10,7 +10,7 @@
   --canvas:#F5F7FA; --surface:#FFFFFF; --surface-mist:#EDF1FB; --surface-sunken:#F0F3F8;
   --border:#DCE1E8; --border-strong:#B9C0CA; --focus:#1C6F32;
   /* ADDED, from README: rows, wheat prompts, scrim */
-  --row-divider:#EEF1F5; --row-selected:#F5F9F6; --row-hold:#FAFBFC;
+  --row-divider:#EEF1F5; --row-selected:#F5F9F6; --row-hold:#FAFBFC; --row-invoice:#FCE4EC; /* ADDED D202: WO Log, delivered and ready to invoice */
   --wheat-bg:#FFFBE0; --wheat-border:#E6D87A; --scrim:rgba(27,27,29,.35);
   /* Ball-in-court holder (status colour = who has the job) */
   --holder-urban-fg:#1C6F32; --holder-urban-bg:#E3F1E6;

@@ -12,6 +12,7 @@ import { dashboardOptions } from "@/features/dashboards";
 import { adminOptions } from "@/features/admin";
 import { signInOptions } from "@/features/sign-in";
 import { phoneOptions } from "@/features/phone";
+import { todoOptions } from "@/features/todos";
 
 // Every page goes through OptionSwitch so it can carry design options A, B, C during review.
 export function App() {
@@ -30,6 +31,7 @@ export function App() {
                     <Route path="work-orders" element={<OptionSwitch options={registerOptions} />} />
                     <Route path="wo/:id/:tab?" element={<OptionSwitch options={workOrderOptions} />} />
                     <Route path="time" element={<OptionSwitch options={timeOptions} />} />
+                    <Route path="todos" element={<OptionSwitch options={todoOptions} />} />
                     <Route path="approvals" element={<OptionSwitch options={approvalsOptions} />} />
                     <Route path="dashboards/:tab?" element={<OptionSwitch options={dashboardOptions} />} />
                     <Route path="admin/:tab?" element={<OptionSwitch options={adminOptions} />} />

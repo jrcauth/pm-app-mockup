@@ -40,10 +40,11 @@ export type FlagKind = "overdue" | "stuck" | "missing" | "hold" | "rev" | "oos" 
 const FLAG: Record<FlagKind, string> = {
   overdue: "bg-danger-bg text-danger",
   stuck: "bg-danger-bg text-danger",
-  missing: "border border-dashed border-[color:var(--holder-customer-fg)] bg-wheat text-[color:var(--holder-customer-fg)]",
+  // Plain grey tags: yellow means the customer has the job and nothing else (D192).
+  missing: "border border-dashed border-line-strong bg-surface text-slate",
   hold: "bg-slate text-white",
   rev: "border border-slate text-slate",
-  oos: "bg-[color:var(--chart-4)] text-ink",
+  oos: "bg-sunken text-slate",
   linked: "bg-[color:var(--holder-field-bg)] text-[color:var(--holder-field-fg)]",
 };
 
